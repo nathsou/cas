@@ -1,7 +1,7 @@
 // Limits: series expansion first, then structural rules with L'Hopital.
 
 ///|
-enum LV {
+priv enum LV {
   Fin(Expr)
   Inf(Int32)
   Unknown
@@ -10,7 +10,7 @@ enum LV {
 ///|
 /// Point of approach: finite value with side (+1 from above, -1 from below)
 /// or +-infinity.
-struct Approach {
+priv struct Approach {
   point : Expr
   side : Int32
   infinite : Bool

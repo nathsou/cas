@@ -2,7 +2,7 @@
 //   sum_i cs[i] * t^(val + i) + O(t^prec)
 
 ///|
-struct Series {
+priv struct Series {
   val : Int32
   cs : Array[Expr]
   prec : Int32

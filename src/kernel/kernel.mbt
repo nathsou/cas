@@ -253,7 +253,14 @@ fn quote(a : @lang.Ast) -> Expr {
     AList(xs) => List(xs.map(quote))
     ABin("+", x, y) => @expr.add([quote(x), quote(y)])
     ABin("-", x, y) => @expr.sub(quote(x), quote(y))
-    ABin("*", x, y) => @expr.mul([quote(x), quote(y)])
+    ABin("*", x, y) => {
+      let (p, q) = (quote(x), quote(y))
+      if p.is_number() && q.is_number() {
+        Mul([p, q])
+      } else {
+        @expr.mul([p, q])
+      }
+    }
     ABin("/", x, y) => @expr.div(quote(x), quote(y))
     ABin("^", x, y) => {
       let (b, e) = (quote(x), quote(y))
@@ -267,8 +274,6 @@ fn quote(a : @lang.Ast) -> Expr {
     ABin(op, x, y) => Rel(op, quote(x), quote(y))
     ANeg(x) => @expr.neg(quote(x))
     APostfix("!", x) => Fn("factorial", [quote(x)])
-    ABin("*", x, y) if quote(x).is_number() && quote(y).is_number() =>
-      Mul([quote(x), quote(y)])
     APostfix(_, x) => Fn("transpose", [quote(x)])
     AIndex(x, i) => Fn("index", [quote(x), quote(i)])
     ALambda(ps, body) =>
@@ -284,7 +289,7 @@ pub fn kernel_plot(fns : String, x : String, a : Double, b : Double) -> String {
     let env : Map[String, Expr] = Map([])
     env[x] = Sym(x)
     for line in fns.split("\n") {
-      let src = line.to_string()
+      let src = line.to_owned()
       if src.trim().length() == 0 {
         continue
       }

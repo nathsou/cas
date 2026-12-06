@@ -398,7 +398,7 @@ fn inv_sqrt_quadratic(q : Expr, x : String) -> Expr? {
 ///|
 /// Integral of sqrt(A x^2 + C) for numeric A (B = 0).
 fn sqrt_quadratic(q : Expr, x : String) -> Expr? {
-  guard quadratic_coeffs(q, x) is Some((a, b, c)) else { return None }
+  guard quadratic_coeffs(q, x) is Some((_, b, c)) else { return None }
   if !b.is_zero() {
     return None
   }

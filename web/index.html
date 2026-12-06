@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CAS notebook</title>
+  <meta name="description" content="A computer algebra system written in MoonBit, running in the browser.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232a6fdb'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='serif' font-style='italic'%3E%E2%88%AB%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <link rel="modulepreload" href="kernel.js">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="bar">
+    <div class="brand"><span class="logo">∫</span> CAS <span class="sub">notebook</span></div>
+    <nav class="actions" aria-label="Notebook">
+      <button id="run-all" title="Restart the kernel and run every cell">▶▶ Run all</button>
+      <button id="stop" title="Stop the running computation" disabled>■ Stop</button>
+      <button id="restart" title="Clear all variables and functions">↺ Restart</button>
+      <button id="clear" title="Remove all outputs">Clear outputs</button>
+      <span class="sep"></span>
+      <button id="new" title="Start an empty notebook">New</button>
+      <button id="upload" title="Open a notebook file">Open…</button>
+      <button id="download" title="Save the notebook as a file">Save</button>
+      <button id="share" title="Copy a link containing the whole notebook">Share link</button>
+      <span class="sep"></span>
+      <label class="toggle" title="When a cell changes a variable, re-run the cells that use it"><input type="checkbox" id="auto-deps" checked> Auto-update</label>
+      <button id="theme" title="Light or dark theme" aria-label="Toggle theme">☾</button>
+      <button id="help" title="Functions and keyboard shortcuts">Help</button>
+    </nav>
+    <span id="status" class="status" data-state="loading" role="status">loading</span>
+  </header>
+
+  <main id="notebook" aria-label="Notebook cells"></main>
+
+  <aside id="help-panel" aria-label="Help">
+    <div class="help-head">
+      <input id="help-filter" type="search" placeholder="Search functions…" aria-label="Search functions">
+      <button id="help-close" aria-label="Close help">✕</button>
+    </div>
+    <p class="help-note">Click an example to run it in a new cell.</p>
+    <div id="help-body"></div>
+  </aside>
+
+  <div id="toasts" aria-live="polite"></div>
+  <noscript>This notebook needs JavaScript.</noscript>
+</body>
+</html>

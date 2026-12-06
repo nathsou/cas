@@ -72,8 +72,6 @@ pub fn xgcd(Poly, Poly) -> (Poly, Poly, Poly)
 // Errors
 
 // Types and methods
-type Lcg
-
 #derive(Eq, Hash)
 pub(all) enum Poly {
   C(@num.Rational)

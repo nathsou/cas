@@ -190,7 +190,7 @@ fn format_fixed(x : Double, decimals : Int32) -> String {
   }
   // Trim trailing zeros but keep one decimal.
   while frac_s.length() > 1 && frac_s.has_suffix("0") {
-    frac_s = frac_s[:frac_s.length() - 1].to_string()
+    frac_s = frac_s[:frac_s.length() - 1].to_owned()
   }
   let body = if frac_s.length() > 0 { int_s + "." + frac_s } else { int_s }
   if neg {

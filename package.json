@@ -1,0 +1,12 @@
+{
+  "name": "cas",
+  "private": true,
+  "type": "module",
+  "description": "A computer algebra system in MoonBit with a browser notebook. No runtime dependencies.",
+  "scripts": {
+    "build": "./scripts/build.sh",
+    "serve": "node scripts/serve.mjs",
+    "repl": "node scripts/repl.mjs",
+    "test": "node scripts/e2e.mjs"
+  }
+}

@@ -4,7 +4,7 @@
 using @expr {type Expr}
 
 ///|
-struct Cx {
+priv struct Cx {
   re : Double
   im : Double
 }

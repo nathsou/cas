@@ -287,9 +287,9 @@ fn latex_ident(s : String) -> String {
   // x1 -> x_{1}, x_1 -> x_{1}
   match s.find("_") {
     Some(i) if i > 0 =>
-      return latex_ident(s[:i].to_string()) +
+      return latex_ident(s[:i].to_owned()) +
         "_{" +
-        latex_ident(s[i + 1:].to_string()) +
+        latex_ident(s[i + 1:].to_owned()) +
         "}"
     _ => ()
   }
@@ -508,8 +508,8 @@ fn mathml_ident(s : String) -> String {
   match s.find("_") {
     Some(i) if i > 0 =>
       return "<msub>" +
-        mathml_ident(s[:i].to_string()) +
-        mathml_ident(s[i + 1:].to_string()) +
+        mathml_ident(s[:i].to_owned()) +
+        mathml_ident(s[i + 1:].to_owned()) +
         "</msub>"
     _ => ()
   }
@@ -551,6 +551,7 @@ fn mathml_box(b : Box, sb : StringBuilder) -> Unit {
     Op("·") => sb.write_string("<mo>·</mo>")
     Op("∫") => sb.write_string("<mo largeop=\"true\">∫</mo>")
     Op("∑") => sb.write_string("<mo largeop=\"true\">∑</mo>")
+    Op("-") => sb.write_string("<mo>−</mo>")
     Op(s) => sb.write_string("<mo>" + xml_escape(s) + "</mo>")
     Text(s) => sb.write_string("<mtext>" + xml_escape(s) + "</mtext>")
     Row(items) => {
@@ -633,9 +634,9 @@ fn mathml_box(b : Box, sb : StringBuilder) -> Unit {
 
 ///|
 fn fenced(open : String, close : String, x : Box, sb : StringBuilder) -> Unit {
-  sb.write_string("<mrow><mo>" + open + "</mo>")
+  sb.write_string("<mrow><mo stretchy=\"true\">" + open + "</mo>")
   mathml_box(x, sb)
-  sb.write_string("<mo>" + close + "</mo></mrow>")
+  sb.write_string("<mo stretchy=\"true\">" + close + "</mo></mrow>")
 }
 
 ///|

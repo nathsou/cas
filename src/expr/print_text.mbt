@@ -10,9 +10,6 @@ let prec_add = 10
 let prec_mul = 20
 
 ///|
-let prec_neg = 15
-
-///|
 let prec_pow = 30
 
 ///|

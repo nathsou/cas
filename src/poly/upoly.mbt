@@ -160,19 +160,6 @@ fn zprimitive(a : ZPoly) -> ZPoly {
 }
 
 ///|
-fn zderiv(a : ZPoly) -> ZPoly {
-  if a.length() <= 1 {
-    return []
-  }
-  ztrim(
-    Array::makei(a.length() - 1, i => a[i + 1] * @num.Integer::from_int(i + 1)),
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Z/p with p < 2^26
-
-///|
 fn ptrim(a : PPoly) -> PPoly {
   let mut n = a.length()
   while n > 0 && a[n - 1] == 0 {
@@ -193,18 +180,6 @@ fn pdeg(a : PPoly) -> Int32 {
 ///|
 fn zpoly_to_p(a : ZPoly, p : Int32) -> PPoly {
   ptrim(a.map(c => c.mod_small(p)))
-}
-
-///|
-fn padd(a : PPoly, b : PPoly, p : Int32) -> PPoly {
-  let n = Int32::max(a.length(), b.length())
-  ptrim(
-    Array::makei(n, i => {
-      let x = if i < a.length() { a[i] } else { 0 }
-      let y = if i < b.length() { b[i] } else { 0 }
-      @num.addmod(x, y, p)
-    }),
-  )
 }
 
 ///|
@@ -337,7 +312,7 @@ fn ppowmod(a : PPoly, e : Int32, f : PPoly, p : Int32) -> PPoly {
 
 ///|
 /// Deterministic pseudo-random generator for Cantor-Zassenhaus.
-struct Lcg {
+priv struct Lcg {
   mut state : Int32
 }
 
