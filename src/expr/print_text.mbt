@@ -39,11 +39,20 @@ pub fn display_terms(ts : Array[Expr]) -> Array[Expr] {
     })
     return out
   }
+  // Numbers and imaginary numbers (c*I) go last, real part first.
+  let numeric_rank = fn(t : Expr) -> Int32 {
+    match t {
+      Num(_) | Float(_) => 1
+      Const("I") => 2
+      Mul([Num(_) | Float(_), Const("I")]) => 2
+      _ => 0
+    }
+  }
   out.sort_by((a, b) => {
-    let na = a.is_number()
-    let nb = b.is_number()
+    let na = numeric_rank(a)
+    let nb = numeric_rank(b)
     if na != nb {
-      return if na { 1 } else { -1 }
+      return na.compare(nb)
     }
     let da = term_degree(a)
     let db = term_degree(b)

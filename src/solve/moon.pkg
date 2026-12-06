@@ -1,0 +1,8 @@
+import {
+  "nathsou/cas/num",
+  "nathsou/cas/expr",
+  "nathsou/cas/poly",
+  "nathsou/cas/calc",
+  "moonbitlang/core/math",
+  "moonbitlang/core/double",
+}

@@ -1,0 +1,60 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/solve"
+
+import {
+  "nathsou/cas/expr",
+}
+
+// Values
+pub fn as_matrix(@expr.Expr) -> Array[Array[@expr.Expr]]?
+
+pub fn charpoly(Array[Array[@expr.Expr]], @expr.Expr) -> @expr.Expr?
+
+pub fn det(Array[Array[@expr.Expr]]) -> @expr.Expr?
+
+pub fn eigenvals(Array[Array[@expr.Expr]]) -> Array[(@expr.Expr, Int32)]?
+
+pub fn eigenvects(Array[Array[@expr.Expr]]) -> Array[(@expr.Expr, Int32, Array[Array[@expr.Expr]])]?
+
+pub fn from_matrix(Array[Array[@expr.Expr]]) -> @expr.Expr
+
+pub fn identity(Int32) -> Array[Array[@expr.Expr]]
+
+pub fn inverse(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
+pub fn mat_add(Array[Array[@expr.Expr]], Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
+pub fn mat_mul(Array[Array[@expr.Expr]], Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
+pub fn mat_scale(Array[Array[@expr.Expr]], @expr.Expr) -> Array[Array[@expr.Expr]]
+
+pub fn nsolve(@expr.Expr, String, Double) -> Double?
+
+pub fn nullspace(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
+pub fn numeric_roots(Array[@expr.Expr]) -> Array[@expr.Expr]?
+
+pub fn rank(Array[Array[@expr.Expr]]) -> Int32
+
+pub fn rref(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
+pub fn rref_rows(Array[Array[@expr.Expr]], Int32) -> (Array[Array[@expr.Expr]], Array[Int32])
+
+pub fn solve(@expr.Expr, String) -> Array[@expr.Expr]?
+
+pub fn solve_system(Array[@expr.Expr], Array[String]) -> Array[Array[@expr.Expr]]?
+
+pub fn to_zero_form(@expr.Expr) -> @expr.Expr
+
+pub fn trace(Array[Array[@expr.Expr]]) -> @expr.Expr
+
+pub fn transpose(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
+// Errors
+
+// Types and methods
+type Cx
+
+// Type aliases
+
+// Traits
