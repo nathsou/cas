@@ -274,22 +274,11 @@ fn distribute(e : Expr) -> Expr {
   match e {
     Add(ts) => @expr.add(ts.map(distribute))
     Mul(fs) => {
-      let mut acc : Array[Expr] = [@expr.one]
+      let mut acc = @expr.one
       for f in fs {
-        let f = distribute(f)
-        let terms = match f {
-          Add(ts) => ts
-          _ => [f]
-        }
-        let next : Array[Expr] = []
-        for a in acc {
-          for t in terms {
-            next.push(@expr.mul([a, t]))
-          }
-        }
-        acc = next
+        acc = mul_sums(acc, distribute(f))
       }
-      @expr.add(acc)
+      acc
     }
     Pow(b, Num(q)) if q.is_integer() && !q.is_neg() && b is Add(_) =>
       match q.to_int() {
@@ -297,7 +286,7 @@ fn distribute(e : Expr) -> Expr {
           let b = distribute(b)
           let mut acc = @expr.one
           for _ in 0..<n {
-            acc = distribute(@expr.mul([acc, b]))
+            acc = mul_sums(acc, b)
           }
           acc
         }
@@ -305,6 +294,26 @@ fn distribute(e : Expr) -> Expr {
       }
     _ => e
   }
+}
+
+///|
+/// Product of two sums, term by term (never re-forms a power of a sum).
+fn mul_sums(a : Expr, b : Expr) -> Expr {
+  let ta = match a {
+    Add(ts) => ts
+    _ => [a]
+  }
+  let tb = match b {
+    Add(ts) => ts
+    _ => [b]
+  }
+  let out : Array[Expr] = []
+  for x in ta {
+    for y in tb {
+      out.push(@expr.mul([x, y]))
+    }
+  }
+  @expr.add(out)
 }
 
 ///|

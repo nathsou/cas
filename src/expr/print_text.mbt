@@ -22,6 +22,23 @@ let prec_atom = 100
 /// Orders the terms of a sum for display: higher degree first, constants last.
 pub fn display_terms(ts : Array[Expr]) -> Array[Expr] {
   let out = ts.copy()
+  // Series: ascending powers with the order term last.
+  if out.iter().any(t => t is Fn("O", _)) {
+    out.sort_by((a, b) => {
+      let oa = a is Fn("O", _)
+      let ob = b is Fn("O", _)
+      if oa != ob {
+        return if oa { 1 } else { -1 }
+      }
+      let da = term_degree(a)
+      let db = term_degree(b)
+      if da != db {
+        return da.compare(db)
+      }
+      cmp(a, b)
+    })
+    return out
+  }
   out.sort_by((a, b) => {
     let na = a.is_number()
     let nb = b.is_number()

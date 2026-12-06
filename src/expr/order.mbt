@@ -36,6 +36,12 @@ pub fn cmp(a : Expr, b : Expr) -> Int32 {
   if physical_equal(a, b) {
     return 0
   }
+  // Exponentials sort like the function exp(g), after plain symbols.
+  match (a, b) {
+    (Pow(Const("E"), g), _) => return cmp(Fn("exp", [g]), b)
+    (_, Pow(Const("E"), g)) => return cmp(a, Fn("exp", [g]))
+    _ => ()
+  }
   // Powers order by (base, exponent).
   if a is Pow(_, _) || b is Pow(_, _) {
     let (ab, ae) = a.base_exp()

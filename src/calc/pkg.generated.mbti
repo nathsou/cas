@@ -1,0 +1,44 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/calc"
+
+import {
+  "nathsou/cas/expr",
+}
+
+// Values
+pub fn diff(@expr.Expr, String) -> @expr.Expr
+
+pub fn diff_n(@expr.Expr, String, Int32) -> @expr.Expr
+
+pub fn exp_to_trig(@expr.Expr) -> @expr.Expr
+
+pub fn expand_log(@expr.Expr) -> @expr.Expr
+
+pub fn expand_trig(@expr.Expr) -> @expr.Expr
+
+pub fn limit(@expr.Expr, String, @expr.Expr, dir? : String) -> @expr.Expr
+
+pub fn logcombine(@expr.Expr) -> @expr.Expr
+
+pub fn powsimp(@expr.Expr) -> @expr.Expr
+
+pub fn series(@expr.Expr, String, @expr.Expr, Int32) -> @expr.Expr
+
+pub fn simplify(@expr.Expr) -> @expr.Expr
+
+pub fn trig_to_exp(@expr.Expr) -> @expr.Expr
+
+pub fn trigsimp(@expr.Expr) -> @expr.Expr
+
+// Errors
+
+// Types and methods
+type Approach
+
+type LV
+
+type Series
+
+// Type aliases
+
+// Traits
