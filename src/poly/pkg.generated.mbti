@@ -1,0 +1,113 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/poly"
+
+import {
+  "nathsou/cas/expr",
+  "nathsou/cas/num",
+}
+
+// Values
+pub fn bareiss_det(Array[Array[Poly]]) -> Poly
+
+pub fn cancel(@expr.Expr) -> @expr.Expr
+
+pub fn coeffs_in(@expr.Expr, @expr.Expr) -> Array[@expr.Expr]?
+
+pub fn coeffs_wrt(Poly, Int32) -> Array[Poly]
+
+pub fn degree(@expr.Expr, @expr.Expr) -> Int32?
+
+pub fn expand(@expr.Expr) -> @expr.Expr
+
+pub fn find_gens(@expr.Expr) -> Array[@expr.Expr]
+
+pub fn from_coeffs(Array[@expr.Expr], @expr.Expr) -> @expr.Expr
+
+pub fn from_poly(Poly, Array[@expr.Expr]) -> @expr.Expr
+
+pub fn gcd(Poly, Poly) -> Poly
+
+pub fn gcd_expr(@expr.Expr, @expr.Expr) -> @expr.Expr
+
+pub fn lcm(Poly, Poly) -> Poly
+
+pub fn lcm_expr(@expr.Expr, @expr.Expr) -> @expr.Expr
+
+pub fn poly_divide(@expr.Expr, @expr.Expr, @expr.Expr) -> (@expr.Expr, @expr.Expr)?
+
+pub let pone : Poly
+
+pub let pzero : Poly
+
+pub fn ratfunc_reduce(Poly, Poly) -> (Poly, Poly)
+
+pub fn ratfunc_to_expr(Poly, Poly, Array[@expr.Expr]) -> @expr.Expr
+
+pub fn reorder_main(Array[@expr.Expr], @expr.Expr) -> Array[@expr.Expr]
+
+pub fn resultant(Poly, Poly, Int32) -> Poly
+
+pub fn resultant_expr(@expr.Expr, @expr.Expr, @expr.Expr) -> @expr.Expr?
+
+pub fn to_poly(@expr.Expr, Array[@expr.Expr]) -> Poly?
+
+pub fn to_ratfunc(@expr.Expr, Array[@expr.Expr]) -> (Poly, Poly)?
+
+pub fn together(@expr.Expr) -> @expr.Expr
+
+pub fn xgcd(Poly, Poly) -> (Poly, Poly, Poly)
+
+// Errors
+
+// Types and methods
+type Lcg
+
+#derive(Eq, Hash)
+pub(all) enum Poly {
+  C(@num.Rational)
+  P(Int32, Array[Poly])
+}
+pub fn Poly::add(Self, Self) -> Self
+pub fn Poly::compose_var(Self, Int32, Self) -> Self
+pub fn Poly::const_int(Int32) -> Self
+pub fn Poly::content_main(Self) -> Self
+pub fn Poly::content_z(Self) -> @num.Rational
+pub fn Poly::deg(Self) -> Int32
+pub fn Poly::degree_in(Self, Int32) -> Int32
+pub fn Poly::diff(Self, Int32) -> Self
+pub fn Poly::divrem(Self, Self) -> (Self, Self)
+pub fn Poly::each_term(Self, Int32, (Array[Int32], @num.Rational) -> Unit) -> Unit
+pub fn Poly::eval_var(Self, Int32, @num.Rational) -> Self
+pub fn Poly::exact_div(Self, Self) -> Self?
+pub fn Poly::is_const(Self) -> Bool
+pub fn Poly::is_one(Self) -> Bool
+pub fn Poly::is_zero(Self) -> Bool
+pub fn Poly::lc(Self) -> Self
+pub fn Poly::lnum(Self) -> @num.Rational
+pub fn Poly::main_var(Self) -> Int32
+pub fn Poly::make(Int32, Array[Self]) -> Self
+pub fn Poly::monic(Self) -> Self
+pub fn Poly::monomial(Array[Int32], @num.Rational) -> Self
+pub fn Poly::mul(Self, Self) -> Self
+pub fn Poly::neg(Self) -> Self
+pub fn Poly::nterms(Self) -> Int32
+pub fn Poly::permute(Self, Array[Int32]) -> Self
+pub fn Poly::pow(Self, Int32) -> Self
+pub fn Poly::prem(Self, Self) -> Self
+pub fn Poly::primitive_main(Self) -> Self
+pub fn Poly::primitive_z(Self) -> Self
+pub fn Poly::scale(Self, @num.Rational) -> Self
+pub fn Poly::sub(Self, Self) -> Self
+pub fn Poly::tc(Self) -> Self
+pub fn Poly::to_string(Self) -> String
+pub fn Poly::variable(Int32) -> Self
+pub fn Poly::vars(Self) -> Array[Int32]
+pub impl Add for Poly
+pub impl Mul for Poly
+pub impl Neg for Poly
+pub impl Show for Poly
+pub impl Sub for Poly
+
+// Type aliases
+
+// Traits
