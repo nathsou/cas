@@ -6,6 +6,19 @@ import {
 }
 
 // Values
+pub fn addmod(Int32, Int32, Int32) -> Int32
+
+pub fn invmod(Int32, Int32) -> Int32
+
+pub fn modular_primes() -> Array[Int32]
+
+pub fn mulmod(Int32, Int32, Int32) -> Int32
+
+pub fn powmod(Int32, Int32, Int32) -> Int32
+
+pub fn small_prime_list() -> Array[Int32]
+
+pub fn submod(Int32, Int32, Int32) -> Int32
 
 // Errors
 
@@ -17,12 +30,16 @@ pub(all) enum Integer {
 }
 pub fn Integer::abs(Self) -> Self
 pub fn Integer::add(Self, Self) -> Self
+pub fn Integer::binomial(Self, Self) -> Self
 pub fn Integer::bit_length(Self) -> Int32
 pub fn Integer::compare(Self, Self) -> Int32
 pub fn Integer::divides(Self, Self) -> Bool
 pub fn Integer::divmod(Self, Self) -> (Self, Self)
 pub fn Integer::exact_div(Self, Self) -> Self
 pub fn Integer::exact_root(Self, Int32) -> Self?
+pub fn Integer::factor(Self) -> (Array[(Self, Int32)], Bool)
+pub fn Integer::factor_trial(Self, Int32) -> (Array[(Self, Int32)], Self)
+pub fn Integer::factorial(Int32) -> Self
 pub fn Integer::fdiv(Self, Self) -> Self
 pub fn Integer::fmod(Self, Self) -> Self
 pub fn Integer::from_big(@bigint.BigInt) -> Self
@@ -33,15 +50,19 @@ pub fn Integer::iroot(Self, Int32) -> Self
 pub fn Integer::is_even(Self) -> Bool
 pub fn Integer::is_neg(Self) -> Bool
 pub fn Integer::is_one(Self) -> Bool
+pub fn Integer::is_prime(Self) -> Bool
 pub fn Integer::is_small(Self) -> Bool
 pub fn Integer::is_zero(Self) -> Bool
 pub fn Integer::isqrt(Self) -> Self
 pub fn Integer::lcm(Self, Self) -> Self
+pub fn Integer::mod_small(Self, Int32) -> Int32
 pub fn Integer::mul(Self, Self) -> Self
 pub fn Integer::neg(Self) -> Self
+pub fn Integer::next_prime(Self) -> Self
 pub fn Integer::one() -> Self
 pub fn Integer::parse(String) -> Self?
 pub fn Integer::pow(Self, Int32) -> Self
+pub fn Integer::powmod(Self, Self, Self) -> Self
 pub fn Integer::shl(Self, Int32) -> Self
 pub fn Integer::sign(Self) -> Int32
 pub fn Integer::sub(Self, Self) -> Self
@@ -58,6 +79,47 @@ pub impl Mul for Integer
 pub impl Neg for Integer
 pub impl Show for Integer
 pub impl Sub for Integer
+
+#derive(Eq, Hash)
+pub struct Rational {
+  num : Integer
+  den : Integer
+}
+pub fn Rational::abs(Self) -> Self
+pub fn Rational::add(Self, Self) -> Self
+pub fn Rational::compare(Self, Self) -> Int32
+pub fn Rational::den(Self) -> Integer
+pub fn Rational::div(Self, Self) -> Self
+pub fn Rational::floor(Self) -> Integer
+pub fn Rational::frac(Int32, Int32) -> Self
+pub fn Rational::from_double(Double) -> Self?
+pub fn Rational::from_int(Int32) -> Self
+pub fn Rational::from_integer(Integer) -> Self
+pub fn Rational::inv(Self) -> Self
+pub fn Rational::is_integer(Self) -> Bool
+pub fn Rational::is_minus_one(Self) -> Bool
+pub fn Rational::is_neg(Self) -> Bool
+pub fn Rational::is_one(Self) -> Bool
+pub fn Rational::is_zero(Self) -> Bool
+pub fn Rational::mul(Self, Self) -> Self
+pub fn Rational::neg(Self) -> Self
+pub fn Rational::new(Integer, Integer) -> Self
+pub fn Rational::num(Self) -> Integer
+pub fn Rational::one() -> Self
+pub fn Rational::pow(Self, Int32) -> Self
+pub fn Rational::sign(Self) -> Int32
+pub fn Rational::sub(Self, Self) -> Self
+pub fn Rational::to_double(Self) -> Double
+pub fn Rational::to_int(Self) -> Int32?
+pub fn Rational::to_string(Self) -> String
+pub fn Rational::zero() -> Self
+pub impl Add for Rational
+pub impl Compare for Rational
+pub impl Div for Rational
+pub impl Mul for Rational
+pub impl Neg for Rational
+pub impl Show for Rational
+pub impl Sub for Rational
 
 // Type aliases
 

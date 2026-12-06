@@ -1,0 +1,177 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/expr"
+
+import {
+  "nathsou/cas/num",
+}
+
+// Values
+pub fn abs(Expr) -> Expr
+
+pub fn add(Array[Expr]) -> Expr
+
+pub fn add2(Expr, Expr) -> Expr
+
+pub fn cmp(Expr, Expr) -> Int32
+
+pub fn collect(Expr, (Expr) -> Bool) -> Array[Expr]
+
+pub fn compile_real(Expr, String) -> (Double) -> Double
+
+pub let complex_infinity : Expr
+
+pub fn complexity(Expr) -> Int32
+
+pub fn cos(Expr) -> Expr
+
+pub fn div(Expr, Expr) -> Expr
+
+pub let e_const : Expr
+
+pub let e_double : Double
+
+pub fn erf_double(Double) -> Double
+
+pub fn evalf(Expr) -> Expr
+
+pub fn exp(Expr) -> Expr
+
+pub fn format_double(Double, digits? : Int32) -> String
+
+pub fn free_symbols(Expr) -> Array[String]
+
+pub fn func(String, Array[Expr]) -> Expr
+
+pub fn gamma_double(Double) -> Double
+
+pub let half : Expr
+
+pub fn has(Expr, Expr) -> Bool
+
+pub fn has_fn(Expr, String) -> Bool
+
+pub fn has_symbol(Expr, String) -> Bool
+
+pub let imag : Expr
+
+pub let infinity : Expr
+
+pub fn is_free_of(Expr, Expr) -> Bool
+
+pub fn log(Expr) -> Expr
+
+pub fn map_children(Expr, (Expr) -> Expr) -> Expr
+
+pub let minus_one : Expr
+
+pub fn mul(Array[Expr]) -> Expr
+
+pub fn mul2(Expr, Expr) -> Expr
+
+pub let nan : Expr
+
+pub fn neg(Expr) -> Expr
+
+pub let neg_infinity : Expr
+
+pub let one : Expr
+
+pub let pi : Expr
+
+pub let pi_double : Double
+
+pub fn pi_multiple(Expr) -> @num.Rational?
+
+pub fn pow(Expr, Expr) -> Expr
+
+pub fn rational_pow(@num.Rational, @num.Rational) -> Expr
+
+pub fn rebuild(Expr, Array[Expr]) -> Expr
+
+pub fn rel(String, Expr, Expr) -> Expr
+
+pub fn sin(Expr) -> Expr
+
+pub fn size(Expr) -> Int32
+
+pub fn sqrt(Expr) -> Expr
+
+pub fn sub(Expr, Expr) -> Expr
+
+pub fn subs(Expr, Expr, Expr) -> Expr
+
+pub fn subs_map(Expr, Map[String, Expr]) -> Expr
+
+pub fn tan(Expr) -> Expr
+
+pub fn term_degree(Expr) -> Double
+
+pub fn to_double(Expr) -> Double?
+
+pub fn transform(Expr, (Expr) -> Expr) -> Expr
+
+pub let two : Expr
+
+pub let zero : Expr
+
+// Errors
+
+// Types and methods
+pub(all) enum Coef {
+  Q(@num.Rational)
+  F(Double)
+}
+pub fn Coef::add(Self, Self) -> Self
+pub fn Coef::is_one(Self) -> Bool
+pub fn Coef::is_zero(Self) -> Bool
+pub fn Coef::mul(Self, Self) -> Self
+pub fn Coef::of(Expr) -> Self?
+pub fn Coef::sign(Self) -> Int32
+pub fn Coef::to_double(Self) -> Double
+pub fn Coef::to_expr(Self) -> Expr
+
+#derive(Eq, Hash)
+pub(all) enum Expr {
+  Num(@num.Rational)
+  Float(Double)
+  Sym(String)
+  Const(String)
+  Add(Array[Expr])
+  Mul(Array[Expr])
+  Pow(Expr, Expr)
+  Fn(String, Array[Expr])
+  List(Array[Expr])
+  Rel(String, Expr, Expr)
+  Bool(Bool)
+  Str(String)
+}
+pub fn Expr::args(Self) -> Array[Self]
+pub fn Expr::as_int(Self) -> Int32?
+pub fn Expr::as_rational(Self) -> @num.Rational?
+pub fn Expr::base_exp(Self) -> (Self, Self)
+pub fn Expr::int(Int32) -> Self
+pub fn Expr::integer(@num.Integer) -> Self
+pub fn Expr::is_infinite(Self) -> Bool
+pub fn Expr::is_integer_num(Self) -> Bool
+pub fn Expr::is_minus_one(Self) -> Bool
+pub fn Expr::is_nan(Self) -> Bool
+pub fn Expr::is_negative_term(Self) -> Bool
+pub fn Expr::is_number(Self) -> Bool
+pub fn Expr::is_one(Self) -> Bool
+pub fn Expr::is_rational(Self) -> Bool
+pub fn Expr::is_symbol(Self) -> Bool
+pub fn Expr::is_zero(Self) -> Bool
+pub fn Expr::numer_denom(Self) -> (Self, Self)
+pub fn Expr::rat(Int32, Int32) -> Self
+pub fn Expr::split_coef(Self) -> (Coef, Self)
+pub fn Expr::sym(String) -> Self
+pub impl Add for Expr
+pub impl Compare for Expr
+pub impl Div for Expr
+pub impl Mul for Expr
+pub impl Neg for Expr
+pub impl Sub for Expr
+
+// Type aliases
+
+// Traits
