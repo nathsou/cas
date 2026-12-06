@@ -12,17 +12,33 @@ pub fn add(Array[Expr]) -> Expr
 
 pub fn add2(Expr, Expr) -> Expr
 
+pub fn cexp(Cpx) -> Cpx
+
+pub fn cgamma(Cpx) -> Cpx
+
+pub fn clog(Cpx) -> Cpx
+
 pub fn cmp(Expr, Expr) -> Int32
 
 pub fn collect(Expr, (Expr) -> Bool) -> Array[Expr]
+
+pub fn compile_complex(Expr, String) -> (Cpx) -> Cpx
 
 pub fn compile_real(Expr, String) -> (Double) -> Double
 
 pub let complex_infinity : Expr
 
+pub fn complex_value(Expr) -> Cpx?
+
 pub fn complexity(Expr) -> Int32
 
 pub fn cos(Expr) -> Expr
+
+pub fn cpow(Cpx, Cpx) -> Cpx
+
+pub fn cpx_to_expr(Cpx) -> Expr
+
+pub fn csqrt(Cpx) -> Cpx
 
 pub fn display_terms(Array[Expr]) -> Array[Expr]
 
@@ -161,6 +177,19 @@ pub fn Coef::of(Expr) -> Self?
 pub fn Coef::sign(Self) -> Int32
 pub fn Coef::to_double(Self) -> Double
 pub fn Coef::to_expr(Self) -> Expr
+
+#derive(Eq)
+pub(all) struct Cpx {
+  re : Double
+  im : Double
+}
+pub fn Cpx::abs(Self) -> Double
+pub fn Cpx::add(Self, Self) -> Self
+pub fn Cpx::arg(Self) -> Double
+pub fn Cpx::div(Self, Self) -> Self
+pub fn Cpx::is_nan(Self) -> Bool
+pub fn Cpx::mul(Self, Self) -> Self
+pub fn Cpx::sub(Self, Self) -> Self
 
 #derive(Eq, Hash)
 pub(all) enum Expr {

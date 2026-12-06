@@ -587,3 +587,40 @@ fn leading_term(e : Expr, x : String, a : Expr) -> (Expr, Int32)? {
   }
   None
 }
+
+///|
+/// Coefficient of (x - a)^k in the Laurent expansion of e around x = a.
+pub fn laurent_coeff(e : Expr, x : String, a : Expr, k : Int32) -> Expr? {
+  let t = "_t"
+  let body = @expr.subs(e, Sym(x), @expr.add([a, Sym(t)]))
+  // Expansions requested at precision <= 0 can lose negative powers, so ask
+  // for more and accept a coefficient once two precisions agree.
+  let base = Int32::max(k + 1, 1)
+  let mut prev : Expr? = None
+  for extra in [2, 5, 9, 14] {
+    match expand_series(body, t, @expr.zero, base + extra) {
+      Some(s) =>
+        if s.prec > k {
+          let c = @poly.cancel(s.coef(k))
+          match prev {
+            Some(p) if @poly.cancel(@expr.sub(p, c)).is_zero() => return Some(c)
+            _ => prev = Some(c)
+          }
+        }
+      None => return None
+    }
+  }
+  prev
+}
+
+///|
+/// Exponent of the leading term of e around x = a: negative for a pole,
+/// positive for a zero. None if no expansion was found.
+pub fn laurent_order(e : Expr, x : String, a : Expr) -> Int32? {
+  let t = "_t"
+  let body = @expr.subs(e, Sym(x), @expr.add([a, Sym(t)]))
+  match leading_term(body, t, @expr.zero) {
+    Some((_, v)) => Some(v)
+    None => None
+  }
+}

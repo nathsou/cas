@@ -290,3 +290,129 @@ export function asciiPlot(data, width = 64, height = 18) {
   data.series.forEach((s, i) => lines.push(`  ${marks[i % marks.length]} ${s.label}`));
   return lines.join('\n');
 }
+
+/** Domain-colouring plot of a complex function: hue is the argument,
+ *  brightness the modulus (zeros dark, poles light). */
+export class ComplexPlot {
+  constructor(container, data, resample) {
+    this.resample = resample;
+    this.home = { re0: data.re0, re1: data.re1, im0: data.im0, im1: data.im1 };
+    this.view = { ...this.home };
+    this.pending = 0;
+    this.root = document.createElement('div');
+    this.root.className = 'plot cplot';
+    this.canvas = document.createElement('canvas');
+    this.canvas.setAttribute('role', 'img');
+    this.canvas.setAttribute('aria-label', `Domain colouring of ${data.fn}`);
+    this.readout = document.createElement('div');
+    this.readout.className = 'plot-readout';
+    const legend = document.createElement('div');
+    legend.className = 'plot-legend';
+    legend.innerHTML = `<span class="plot-key">${data.mathml}</span>` +
+      '<span class="cplot-wheel" title="Hue shows the argument of f; dark spots are zeros, bright spots poles"></span>' +
+      '<span class="plot-hint">hue = arg f · dark = zero · bright = pole · drag, scroll, double-click</span>';
+    this.root.append(this.canvas, this.readout, legend);
+    container.appendChild(this.root);
+    this.setData(data);
+    this.bind();
+    this.ro = new ResizeObserver(() => this.draw());
+    this.ro.observe(this.root);
+  }
+
+  setData(data) {
+    this.data = data;
+    const bytes = Uint8Array.from(atob(data.rgb), (c) => c.charCodeAt(0));
+    const img = new ImageData(data.w, data.h);
+    for (let i = 0, j = 0; i < bytes.length; i += 3, j += 4) {
+      img.data[j] = bytes[i]; img.data[j + 1] = bytes[i + 1]; img.data[j + 2] = bytes[i + 2]; img.data[j + 3] = 255;
+    }
+    this.image = document.createElement('canvas');
+    this.image.width = data.w; this.image.height = data.h;
+    this.image.getContext('2d').putImageData(img, 0, 0);
+  }
+
+  bind() {
+    const c = this.canvas;
+    let drag = null;
+    const toZ = (e) => {
+      const r = c.getBoundingClientRect(), v = this.view;
+      return [v.re0 + ((e.clientX - r.left) / r.width) * (v.re1 - v.re0), v.im1 - ((e.clientY - r.top) / r.height) * (v.im1 - v.im0)];
+    };
+    c.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, view: { ...this.view } }; c.setPointerCapture(e.pointerId); });
+    c.addEventListener('pointermove', (e) => {
+      const r = c.getBoundingClientRect();
+      if (drag) {
+        const dx = ((e.clientX - drag.x) / r.width) * (drag.view.re1 - drag.view.re0);
+        const dy = ((e.clientY - drag.y) / r.height) * (drag.view.im1 - drag.view.im0);
+        this.view = { re0: drag.view.re0 - dx, re1: drag.view.re1 - dx, im0: drag.view.im0 + dy, im1: drag.view.im1 + dy };
+        this.schedule();
+        this.draw();
+      }
+      const [a, b] = toZ(e);
+      this.readout.textContent = `${this.data.var} = ${fmtValue(a)} ${b < 0 ? '−' : '+'} ${fmtValue(Math.abs(b))}i`;
+      this.readout.style.visibility = 'visible';
+    });
+    c.addEventListener('pointerup', () => { drag = null; });
+    c.addEventListener('pointerleave', () => { this.readout.style.visibility = 'hidden'; });
+    c.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const [a, b] = toZ(e);
+      const k = Math.exp(Math.sign(e.deltaY) * Math.min(Math.abs(e.deltaY), 100) * 0.0025);
+      const v = this.view;
+      this.view = { re0: a - (a - v.re0) * k, re1: a + (v.re1 - a) * k, im0: b - (b - v.im0) * k, im1: b + (v.im1 - b) * k };
+      this.schedule();
+      this.draw();
+    }, { passive: false });
+    c.addEventListener('dblclick', () => { this.view = { ...this.home }; this.schedule(); this.draw(); });
+  }
+
+  schedule() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(async () => {
+      const ticket = ++this.pending;
+      const v = this.view;
+      const fresh = await this.resample(v, this.data.w, this.data.h);
+      if (ticket !== this.pending || !fresh || fresh.error) return;
+      this.setData(fresh);
+      this.draw();
+    }, 120);
+  }
+
+  draw() {
+    const c = this.canvas, dpr = window.devicePixelRatio || 1, v = this.view, d = this.data;
+    const W = Math.min(this.root.clientWidth, 560);
+    if (W === 0) return;
+    const H = Math.round(W * (v.im1 - v.im0) / (v.re1 - v.re0));
+    if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) {
+      c.width = Math.round(W * dpr); c.height = Math.round(H * dpr);
+      c.style.width = W + 'px'; c.style.height = H + 'px';
+    }
+    const g = c.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.fillStyle = '#808080';
+    g.fillRect(0, 0, W, H);
+    // Place the sampled window inside the current view.
+    const X = (re) => ((re - v.re0) / (v.re1 - v.re0)) * W;
+    const Y = (im) => ((v.im1 - im) / (v.im1 - v.im0)) * H;
+    g.imageSmoothingEnabled = true;
+    g.drawImage(this.image, X(d.re0), Y(d.im1), X(d.re1) - X(d.re0), Y(d.im0) - Y(d.im1));
+    // Axes and ticks.
+    g.strokeStyle = 'rgba(255,255,255,.55)';
+    g.lineWidth = 1;
+    g.beginPath();
+    const ax = Y(0), ay = X(0);
+    if (ax >= 0 && ax <= H) { g.moveTo(0, Math.round(ax) + 0.5); g.lineTo(W, Math.round(ax) + 0.5); }
+    if (ay >= 0 && ay <= W) { g.moveTo(Math.round(ay) + 0.5, 0); g.lineTo(Math.round(ay) + 0.5, H); }
+    g.stroke();
+    g.font = '11px system-ui, sans-serif';
+    g.fillStyle = '#fff';
+    g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3;
+    const sx = niceStep(v.re1 - v.re0, Math.max(3, W / 90)), sy = niceStep(v.im1 - v.im0, Math.max(3, H / 70));
+    const yLab = Math.min(H - 14, Math.max(2, ax + 3)), xLab = Math.min(W - 30, Math.max(4, ay + 4));
+    g.textAlign = 'center'; g.textBaseline = 'top';
+    for (let t = Math.ceil(v.re0 / sx) * sx; t <= v.re1; t += sx) if (Math.abs(t) > sx * 1e-9) g.fillText(fmtTick(t, sx), X(t), yLab);
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    for (let t = Math.ceil(v.im0 / sy) * sy; t <= v.im1; t += sy) if (Math.abs(t) > sy * 1e-9) g.fillText(fmtTick(t, sy) + 'i', xLab, Y(t));
+    g.shadowBlur = 0;
+  }
+}

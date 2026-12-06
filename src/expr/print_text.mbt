@@ -40,9 +40,7 @@ pub fn display_terms(ts : Array[Expr]) -> Array[Expr] {
   let numeric_rank = fn(t : Expr) -> Int32 {
     match t {
       Num(_) | Float(_) => 1
-      Const("I") => 2
-      Mul([Num(_) | Float(_), Const("I")]) => 2
-      _ => 0
+      _ => if has(t, Const("I")) { 2 } else { 0 }
     }
   }
   out.sort_by((a, b) => {

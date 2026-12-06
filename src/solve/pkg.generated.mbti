@@ -10,6 +10,8 @@ pub fn as_matrix(@expr.Expr) -> Array[Array[@expr.Expr]]?
 
 pub fn charpoly(Array[Array[@expr.Expr]], @expr.Expr) -> @expr.Expr?
 
+pub fn contour_integral(@expr.Expr, String, Disc) -> Result[@expr.Expr, String]
+
 pub fn det(Array[Array[@expr.Expr]]) -> @expr.Expr?
 
 pub fn eigenvals(Array[Array[@expr.Expr]]) -> Array[(@expr.Expr, Int32)]?
@@ -34,7 +36,11 @@ pub fn nullspace(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
 
 pub fn numeric_roots(Array[@expr.Expr]) -> Array[@expr.Expr]?
 
+pub fn poles(@expr.Expr, String, Disc?) -> Result[Array[(@expr.Expr, Int32)], String]
+
 pub fn rank(Array[Array[@expr.Expr]]) -> Int32
+
+pub fn residues(@expr.Expr, String, Disc?) -> Result[Array[(@expr.Expr, @expr.Expr)], String]
 
 pub fn rref(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
 
@@ -55,6 +61,10 @@ pub fn transpose(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
 // Errors
 
 // Types and methods
+pub(all) struct Disc {
+  center : @expr.Expr
+  radius : @expr.Expr
+}
 
 // Type aliases
 

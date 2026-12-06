@@ -15,10 +15,26 @@ pub fn evalf(e : Expr) -> Expr {
       Const("pi") => Float(pi_double)
       Const("E") => Float(e_double)
       Fn(name, args) if args.iter().all(a => a is (Float(_) | Num(_))) =>
-        func(name, args)
-      _ => x
+        match func(name, args) {
+          Float(_) as v => v
+          v => complex_or(v)
+        }
+      Float(_) | Sym(_) | List(_) | Rel(_, _, _) | Str(_) | Bool(_) => x
+      _ => complex_or(x)
     }
   })
+}
+
+///|
+/// Numeric value of a closed (symbol-free) expression, complex if need be.
+fn complex_or(x : Expr) -> Expr {
+  if free_symbols(x).length() > 0 {
+    return x
+  }
+  match complex_value(x) {
+    Some(z) => cpx_to_expr(z)
+    None => x
+  }
 }
 
 ///|

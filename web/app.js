@@ -3,7 +3,7 @@
 // Web Worker so long computations never freeze the page and can be stopped.
 
 import * as K from './kernel.js';
-import { Plot } from './plot.js';
+import { Plot, ComplexPlot } from './plot.js';
 import { DOCS } from './docs.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -275,6 +275,12 @@ function renderOutput(o) {
     const div = h('div', { class: 'out out-plot' });
     queueMicrotask(() => plots.add(new Plot(div, o.plot, (x0, x1) =>
       kernel.call('plot', { fns: o.plot.series.map((s) => s.label), v: o.plot.var, x0, x1 }))));
+    return div;
+  }
+  if (o.kind === 'cplot') {
+    const div = h('div', { class: 'out out-plot' });
+    queueMicrotask(() => plots.add(new ComplexPlot(div, o.cplot, (v, w, hh) =>
+      kernel.call('cplot', { fn: o.cplot.fn, v: o.cplot.var, ...v, w, h: hh }))));
     return div;
   }
   if (o.kind === 'string') return h('pre', { class: 'out out-string' }, o.text);

@@ -6,19 +6,35 @@ import {
 }
 
 // Values
+pub fn complex_abs(@expr.Expr) -> @expr.Expr?
+
+pub fn complex_arg(@expr.Expr) -> @expr.Expr?
+
 pub fn diff(@expr.Expr, String) -> @expr.Expr
 
 pub fn diff_n(@expr.Expr, String, Int32) -> @expr.Expr
 
 pub fn exp_to_trig(@expr.Expr) -> @expr.Expr
 
+pub fn expand_complex(@expr.Expr) -> @expr.Expr?
+
 pub fn expand_log(@expr.Expr) -> @expr.Expr
 
 pub fn expand_trig(@expr.Expr) -> @expr.Expr
 
+pub fn harmonic_conjugate(@expr.Expr, String, String) -> @expr.Expr?
+
 pub fn integrate(@expr.Expr, String) -> @expr.Expr
 
 pub fn integrate_definite(@expr.Expr, String, @expr.Expr, @expr.Expr) -> @expr.Expr
+
+pub fn is_analytic(@expr.Expr, String) -> Bool?
+
+pub fn is_complex_number(@expr.Expr) -> Bool
+
+pub fn laurent_coeff(@expr.Expr, String, @expr.Expr, Int32) -> @expr.Expr?
+
+pub fn laurent_order(@expr.Expr, String, @expr.Expr) -> Int32?
 
 pub fn limit(@expr.Expr, String, @expr.Expr, dir? : String) -> @expr.Expr
 
@@ -26,11 +42,17 @@ pub fn logcombine(@expr.Expr) -> @expr.Expr
 
 pub fn nintegrate(@expr.Expr, String, @expr.Expr, @expr.Expr) -> Double
 
+pub fn normalize_complex(@expr.Expr) -> @expr.Expr
+
 pub fn powsimp(@expr.Expr) -> @expr.Expr
+
+pub fn residue(@expr.Expr, String, @expr.Expr) -> @expr.Expr?
 
 pub fn series(@expr.Expr, String, @expr.Expr, Int32) -> @expr.Expr
 
 pub fn simplify(@expr.Expr) -> @expr.Expr
+
+pub fn split_complex(@expr.Expr) -> (@expr.Expr, @expr.Expr)?
 
 pub fn summation(@expr.Expr, String, @expr.Expr, @expr.Expr) -> @expr.Expr
 

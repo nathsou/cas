@@ -138,6 +138,7 @@ pub fn func(name : String, args : Array[Expr]) -> Expr {
         Some(n) if n < 0 => complex_infinity
         _ => Fn(name, args)
       }
+    ("atan2", [y, x]) => atan2_value(y, x)
     ("binomial", [Num(n), Num(k)]) if n.is_integer() && k.is_integer() =>
       Expr::integer(@num.Integer::binomial(n.num(), k.num()))
     _ => Fn(name, args)
@@ -494,5 +495,35 @@ fn abs_value(x : Expr) -> Expr? {
     Pow(Const("E"), Num(_)) => Some(x)
     Pow(Num(r), Num(_)) if !r.is_neg() => Some(x)
     _ => None
+  }
+}
+
+///|
+/// atan2(y, x): the angle of the point (x, y), exact when the signs are known.
+fn atan2_value(y : Expr, x : Expr) -> Expr {
+  let held = Fn("atan2", [y, x])
+  if free_symbols(y).length() > 0 || free_symbols(x).length() > 0 {
+    return held
+  }
+  match (to_double(evalf(y)), to_double(evalf(x))) {
+    (Some(yv), Some(xv)) =>
+      if y is Float(_) || x is Float(_) {
+        Float(@math.atan2(yv, xv))
+      } else if xv > 0.0 {
+        func("atan", [div(y, x)])
+      } else if xv < 0.0 {
+        if yv >= 0.0 {
+          add([func("atan", [div(y, x)]), pi])
+        } else {
+          sub(func("atan", [div(y, x)]), pi)
+        }
+      } else if yv > 0.0 {
+        div(pi, two)
+      } else if yv < 0.0 {
+        neg(div(pi, two))
+      } else {
+        held
+      }
+    _ => held
   }
 }

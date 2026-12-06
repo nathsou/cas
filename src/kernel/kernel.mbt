@@ -114,6 +114,17 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
         },
       })
     }
+    Value(Fn("ComplexPlot", [f, Sym(z), re0, re1, im0, im1])) => {
+      if stmt.silent {
+        return None
+      }
+      let d = fn(e : Expr) { @expr.to_double(@expr.evalf(e)).unwrap_or(0.0) }
+      let (a, b, c, e) = (d(re0), d(re1), d(im0), d(im1))
+      // Keep pixels square.
+      let w = 360
+      let h = Int::max(40, Int::min(720, (w.to_double() * (e - c) / (b - a)).round().to_int()))
+      Some({ "kind": "cplot", "line": line, "cplot": cplot_json(f, z, a, b, c, e, w, h) })
+    }
     _ if stmt.silent => None
     Value(Str(s)) => Some({ "kind": "string", "line": line, "text": str(s) })
     Value(Fn("Cleared", names)) =>
@@ -334,6 +345,159 @@ pub fn kernel_plot(fns : String, x : String, a : Double, b : Double) -> String {
       }
     }
     sample_plot(exprs, x, Float(a), Float(b)).stringify()
+  } catch {
+    @lang.EvalError(msg) | @lang.LangError(msg, _, _) =>
+      ({ "error": str(msg) } : Json).stringify()
+    e => ({ "error": str("internal error: \{e}") } : Json).stringify()
+  }
+}
+
+///|
+let b64_chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+///|
+fn base64(bytes : Array[Int]) -> String {
+  let sb = StringBuilder::new()
+  let chars = b64_chars.to_array()
+  let n = bytes.length()
+  let mut i = 0
+  while i < n {
+    let b0 = bytes[i]
+    let b1 = if i + 1 < n { bytes[i + 1] } else { 0 }
+    let b2 = if i + 2 < n { bytes[i + 2] } else { 0 }
+    let v = (b0 << 16) | (b1 << 8) | b2
+    sb.write_char(chars[(v >> 18) & 63])
+    sb.write_char(chars[(v >> 12) & 63])
+    sb.write_char(if i + 1 < n { chars[(v >> 6) & 63] } else { '=' })
+    sb.write_char(if i + 2 < n { chars[v & 63] } else { '=' })
+    i += 3
+  }
+  sb.to_string()
+}
+
+///|
+fn hsl_rgb(h : Double, s : Double, l : Double) -> (Int, Int, Int) {
+  let c = (1.0 - (2.0 * l - 1.0).abs()) * s
+  let hp = h * 6.0
+  let x = c * (1.0 - (hp - 2.0 * (hp / 2.0).floor() - 1.0).abs())
+  let (r, g, b) = if hp < 1.0 {
+    (c, x, 0.0)
+  } else if hp < 2.0 {
+    (x, c, 0.0)
+  } else if hp < 3.0 {
+    (0.0, c, x)
+  } else if hp < 4.0 {
+    (0.0, x, c)
+  } else if hp < 5.0 {
+    (x, 0.0, c)
+  } else {
+    (c, 0.0, x)
+  }
+  let m = l - c / 2.0
+  let to = fn(v : Double) { Int::max(0, Int::min(255, ((v + m) * 255.0).round().to_int())) }
+  (to(r), to(g), to(b))
+}
+
+///|
+/// Domain colouring: hue = argument, lightness rises with the modulus
+/// (zeros dark, poles light), with bands at powers of two.
+fn domain_colors(
+  f : Expr,
+  z : String,
+  re0 : Double,
+  re1 : Double,
+  im0 : Double,
+  im1 : Double,
+  w : Int,
+  h : Int,
+) -> Array[Int] {
+  let g = @expr.compile_complex(@expr.evalf(f), z)
+  let out : Array[Int] = Array::make(w * h * 3, 0)
+  let two_pi = 2.0 * @expr.pi_double
+  for j in 0..<h {
+    let im = im1 - (im1 - im0) * (j.to_double() + 0.5) / h.to_double()
+    for i in 0..<w {
+      let re = re0 + (re1 - re0) * (i.to_double() + 0.5) / w.to_double()
+      let v = g({ re, im })
+      let k = (j * w + i) * 3
+      let m = v.abs()
+      if v.is_nan() || m.is_nan() {
+        out[k] = 128
+        out[k + 1] = 128
+        out[k + 2] = 128
+        continue
+      }
+      if m.is_inf() {
+        out[k] = 255
+        out[k + 1] = 255
+        out[k + 2] = 255
+        continue
+      }
+      let mut hue = v.arg() / two_pi
+      if hue < 0.0 {
+        hue += 1.0
+      }
+      let l0 = 2.0 / @expr.pi_double * @math.atan(m.sqrt())
+      let lg = @math.log2(Double::max(m, 1.0e-300))
+      let band = lg - lg.floor()
+      let l = (0.08 + 0.84 * l0) * (0.86 + 0.14 * band)
+      let (r, gg, b) = hsl_rgb(hue, 0.95, l)
+      out[k] = r
+      out[k + 1] = gg
+      out[k + 2] = b
+    }
+  }
+  out
+}
+
+///|
+fn cplot_json(
+  f : Expr,
+  z : String,
+  re0 : Double,
+  re1 : Double,
+  im0 : Double,
+  im1 : Double,
+  w : Int,
+  h : Int,
+) -> Json {
+  {
+    "fn": str(@expr.to_text(f)),
+    "mathml": str(@expr.to_mathml(f, display=false)),
+    "var": str(z),
+    "re0": num(re0),
+    "re1": num(re1),
+    "im0": num(im0),
+    "im1": num(im1),
+    "w": Json::number(w.to_double()),
+    "h": Json::number(h.to_double()),
+    "rgb": str(base64(domain_colors(f, z, re0, re1, im0, im1, w, h))),
+  }
+}
+
+///|
+/// Recolours a complex plot over a new window (for zooming and panning).
+pub fn kernel_cplot(
+  fn_text : String,
+  z : String,
+  re0 : Double,
+  re1 : Double,
+  im0 : Double,
+  im1 : Double,
+  w : Int,
+  h : Int,
+) -> String {
+  try {
+    let env : Map[String, Expr] = Map([])
+    env[z] = Sym(z)
+    let stmts = @lang.parse_program(fn_text)
+    guard stmts is [{ kind: ExprStmt(ast), .. }] else {
+      return ({ "error": str("bad function") } : Json).stringify()
+    }
+    let f = session.eval(ast, env)
+    let w = Int::max(16, Int::min(w, 900))
+    let h = Int::max(16, Int::min(h, 900))
+    cplot_json(f, z, re0, re1, im0, im1, w, h).stringify()
   } catch {
     @lang.EvalError(msg) | @lang.LangError(msg, _, _) =>
       ({ "error": str(msg) } : Json).stringify()

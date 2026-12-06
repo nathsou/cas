@@ -17,6 +17,7 @@ function run(src) {
   const ms = performance.now() - t0;
   for (const o of res.outputs) {
     if (o.kind === 'plot') console.log(asciiPlot(o.plot));
+    else if (o.kind === 'cplot') console.log(c('2', `(domain colouring of ${o.cplot.fn}: open the notebook to see it)`));
     else if (o.kind === 'string') console.log(o.text);
     else {
       console.log(o.kind === 'value' ? o.text : c('2', o.text));

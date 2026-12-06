@@ -189,6 +189,25 @@ fn is_list(e : Expr) -> Bool {
 ///|
 /// Arithmetic with list/matrix semantics.
 pub fn binop(op : String, x : Expr, y : Expr) -> Expr raise EvalError {
+  let v = binop_raw(op, x, y)
+  match op {
+    "+" | "-" | "*" | "/" | "^" => tidy_complex(v)
+    _ => v
+  }
+}
+
+///|
+/// Exact complex numbers come out as a + b*I.
+fn tidy_complex(v : Expr) -> Expr {
+  match v {
+    List(xs) => List(xs.map(tidy_complex))
+    Rel(op, a, b) => Rel(op, tidy_complex(a), tidy_complex(b))
+    _ => @calc.normalize_complex(v)
+  }
+}
+
+///|
+fn binop_raw(op : String, x : Expr, y : Expr) -> Expr raise EvalError {
   match op {
     "+" | "-" => {
       let f = fn(a : Expr, b : Expr) {

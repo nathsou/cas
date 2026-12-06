@@ -154,16 +154,6 @@ fn integer_of(e : Expr) -> @num.Integer? {
 }
 
 ///|
-fn re_im(e : Expr) -> (Expr, Expr) {
-  let v = @poly.expand(e)
-  match @poly.coeffs_in(v, @expr.imag) {
-    Some([a]) => (a, @expr.zero)
-    Some([a, b]) => (a, b)
-    _ => (@expr.func("re", [e]), @expr.func("im", [e]))
-  }
-}
-
-///|
 fn as_equation_zero(e : Expr) -> Expr {
   match e {
     Rel("=", a, b) => @expr.sub(a, b)
@@ -639,7 +629,7 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
         eq => {
           let x = main_var(as_equation_zero(eq), a, 1, name)
           match @solve.solve(eq, x) {
-            Some(vs) => solutions_list(vs)
+            Some(vs) => solutions_list(vs.map(tidy_complex))
             None => raise EvalError("solve: could not solve for \{x}")
           }
         }
@@ -764,22 +754,6 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
           Expr::integer(b.powmod(e, m))
         _ => raise EvalError("powmod expects integers (base, exponent >= 0, modulus)")
       }
-    }
-    "re" | "im" | "conjugate" | "conj" => {
-      arity(name, a, 1, 1)
-      thread(a[0], v => {
-        let (r, i) = re_im(v)
-        match name {
-          "re" => r
-          "im" => i
-          _ => @expr.sub(r, @expr.mul([i, @expr.imag]))
-        }
-      })
-    }
-    "arg" => {
-      arity(name, a, 1, 1)
-      let (r, i) = re_im(a[0])
-      @expr.func("atan2", [i, r])
     }
     // --- lists & equations --------------------------------------------
     "lhs" | "rhs" => {
@@ -1120,7 +1094,7 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
     }
     "sqrt" | "exp" | "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "asin"
     | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh"
-    | "log" | "abs" | "floor" | "ceil" | "sign" | "gamma" | "erf" => {
+    | "log" | "floor" | "ceil" | "sign" | "gamma" | "erf" => {
       arity(name, a, 1, 1)
       thread(a[0], v => @expr.func(name, [v]))
     }
@@ -1131,7 +1105,11 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
     _ =>
       match nt_builtin(name, a) {
         Some(v) => v
-        None => @expr.func(name, a)
+        None =>
+          match cx_builtin(name, a) {
+            Some(v) => v
+            None => @expr.func(name, a)
+          }
       }
   }
 }

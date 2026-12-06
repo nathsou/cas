@@ -12,6 +12,7 @@ const ops = {
   reset: () => (K.kernel_reset(), { ok: true }),
   complete: ({ src }) => JSON.parse(K.kernel_complete(src)),
   plot: ({ fns, v, x0, x1 }) => JSON.parse(K.kernel_plot(fns.join('\n'), v, x0, x1)),
+  cplot: ({ fn, v, re0, re1, im0, im1, w, h }) => JSON.parse(K.kernel_cplot(fn, v, re0, re1, im0, im1, w, h)),
 };
 
 self.onmessage = (ev) => {

@@ -167,11 +167,17 @@ main { max-width: 920px; margin: 0 auto; padding: 18px 18px 40vh; }
 .plot-readout {
   position: absolute; top: 8px; right: 14px; font: 12px var(--mono); padding: 2px 8px; border-radius: 6px;
   background: color-mix(in srgb, var(--panel) 90%, transparent); border: 1px solid var(--line); pointer-events: none;
+  visibility: hidden;
 }
 .plot-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; padding: 6px 4px 0; font-size: 14px; }
 .plot-key { display: inline-flex; align-items: center; gap: 6px; }
 .plot-key i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 .plot-key math { font-family: var(--math); }
+.cplot canvas { cursor: crosshair; }
+.cplot-wheel {
+  width: 16px; height: 16px; border-radius: 50%; display: inline-block;
+  background: conic-gradient(from 90deg, hsl(0 95% 50%), hsl(300 95% 50%), hsl(240 95% 50%), hsl(180 95% 50%), hsl(120 95% 50%), hsl(60 95% 50%), hsl(0 95% 50%));
+}
 .plot-hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 
 /* Completion */
@@ -220,6 +226,11 @@ body.help-open #help-panel { transform: none; }
   main { padding: 10px 6px 40vh; }
   .cell { grid-template-columns: 34px 1fr; }
   .cell .count { display: none; }
-  .plot-hint { display: none; }
+  .cplot canvas { cursor: crosshair; }
+.cplot-wheel {
+  width: 16px; height: 16px; border-radius: 50%; display: inline-block;
+  background: conic-gradient(from 90deg, hsl(0 95% 50%), hsl(300 95% 50%), hsl(240 95% 50%), hsl(180 95% 50%), hsl(120 95% 50%), hsl(60 95% 50%), hsl(0 95% 50%));
+}
+.plot-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

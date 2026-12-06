@@ -370,6 +370,8 @@ fn Parser::parse_additive(self : Parser) -> Ast raise LangError {
 fn Parser::starts_implicit(self : Parser) -> Bool {
   match (self.prev(), self.peek()) {
     (TNum(_) | TOp(")"), TIdent(_) | TOp("(")) => true
+    // `z (z - 1)`: a name followed by a spaced parenthesis.
+    (TIdent(_), TOp("(")) => true
     // `x y` multiplies two names.
     (TIdent(_), TIdent(_)) => true
     _ => false
@@ -475,8 +477,14 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
       AStr(s)
     }
     TIdent(name) => {
+      let id_tok = self.toks[self.pos]
       self.advance() |> ignore
-      if self.is_op("(") {
+      // `f(x)` is a call; `z (z - 1)`, with a space, is a product, except
+      // for builtin functions such as `sin (x)`.
+      let paren = self.toks[self.pos]
+      let adjacent = paren.line == id_tok.line &&
+        paren.col == id_tok.col + name.to_array().length()
+      if self.is_op("(") && (adjacent || builtin_names.contains(name)) {
         self.advance() |> ignore
         ACall(name, self.parse_args(")"))
       } else {
