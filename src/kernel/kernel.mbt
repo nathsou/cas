@@ -255,13 +255,50 @@ fn quote(a : @lang.Ast) -> Expr {
     ABin("-", x, y) => @expr.sub(quote(x), quote(y))
     ABin("*", x, y) => @expr.mul([quote(x), quote(y)])
     ABin("/", x, y) => @expr.div(quote(x), quote(y))
-    ABin("^", x, y) => @expr.pow(quote(x), quote(y))
+    ABin("^", x, y) => {
+      let (b, e) = (quote(x), quote(y))
+      // Do not compute large numeric powers just to preview them.
+      if b.is_number() && e.is_number() {
+        Pow(b, e)
+      } else {
+        @expr.pow(b, e)
+      }
+    }
     ABin(op, x, y) => Rel(op, quote(x), quote(y))
     ANeg(x) => @expr.neg(quote(x))
     APostfix("!", x) => Fn("factorial", [quote(x)])
+    ABin("*", x, y) if quote(x).is_number() && quote(y).is_number() =>
+      Mul([quote(x), quote(y)])
     APostfix(_, x) => Fn("transpose", [quote(x)])
     AIndex(x, i) => Fn("index", [quote(x), quote(i)])
     ALambda(ps, body) =>
       Fn("Lambda", [List(ps.map(p => Expr::Sym(p))), quote(body)])
+  }
+}
+
+///|
+/// Resamples plotted functions (given as text, one per line) over a new range.
+pub fn kernel_plot(fns : String, x : String, a : Double, b : Double) -> String {
+  try {
+    let exprs : Array[Expr] = []
+    let env : Map[String, Expr] = Map([])
+    env[x] = Sym(x)
+    for line in fns.split("\n") {
+      let src = line.to_string()
+      if src.trim().length() == 0 {
+        continue
+      }
+      for st in @lang.parse_program(src) {
+        match st.kind {
+          ExprStmt(ast) => exprs.push(session.eval(ast, env))
+          _ => ()
+        }
+      }
+    }
+    sample_plot(exprs, x, Float(a), Float(b)).stringify()
+  } catch {
+    @lang.EvalError(msg) | @lang.LangError(msg, _, _) =>
+      ({ "error": str(msg) } : Json).stringify()
+    e => ({ "error": str("internal error: \{e}") } : Json).stringify()
   }
 }

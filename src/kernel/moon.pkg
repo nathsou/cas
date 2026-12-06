@@ -13,6 +13,7 @@ options(
         "kernel_analyze",
         "kernel_complete",
         "kernel_preview",
+        "kernel_plot",
       ],
       "format": "esm",
     },

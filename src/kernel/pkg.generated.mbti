@@ -8,6 +8,8 @@ pub fn kernel_complete(String) -> String
 
 pub fn kernel_eval(String) -> String
 
+pub fn kernel_plot(String, String, Double, Double) -> String
+
 pub fn kernel_preview(String) -> String
 
 pub fn kernel_reset() -> Unit
