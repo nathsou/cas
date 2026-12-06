@@ -234,3 +234,16 @@ body.help-open #help-panel { transform: none; }
 .plot-hint { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Matrix brackets, drawn with borders so that they need no math font. */
+math .bmatrix {
+  display: inline-block math;
+  border-inline: 1.5px solid currentColor;
+  padding: 0.1em 0.3em;
+  margin: 0 0.15em;
+  background:
+    linear-gradient(currentColor, currentColor) left top / 0.3em 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) left bottom / 0.3em 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) right top / 0.3em 1.5px no-repeat,
+    linear-gradient(currentColor, currentColor) right bottom / 0.3em 1.5px no-repeat;
+}

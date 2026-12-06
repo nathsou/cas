@@ -121,3 +121,89 @@ test "language" {
     ),
   )
 }
+
+///|
+test "complex analysis" {
+  inspect(
+    run(
+      #|(1 + 2I)*(3 - I)
+      #|sqrt(-4)
+      #|(-1)^(1/3)
+      #|re(exp(I pi/3))
+      #|abs(1 + I)
+      #|residue(cot(z), z, 0)
+      #|residues(1/(z^4 + 1), z, 0, 2)
+      #|contour_integral(exp(z)/z^3, z, 0, 1)
+      #|is_analytic(abs(z)^2, z)
+    ),
+    content=(
+      #|5 + 5*I
+      #|2*I
+      #|1/2 + sqrt(3)*I/2
+      #|1/2
+      #|sqrt(2)
+      #|1
+      #|[[sqrt(2)*(1 + I)/2, -sqrt(2)*(1 + I)/8], [sqrt(2)*(-1 + I)/2, -sqrt(2)*(-1 + I)/8], [-sqrt(2)*(1 + I)/2, sqrt(2)*(1 + I)/8], [-sqrt(2)*(-1 + I)/2, sqrt(2)*(-1 + I)/8]]
+      #|I*pi
+      #|false
+
+    ),
+  )
+}
+
+///|
+test "linear algebra" {
+  inspect(
+    run(
+      #|A = [[2, 1], [1, 2]]
+      #|A[2, 1]
+      #|qr(A)
+      #|expm(A)
+      #|minpoly(A, x)
+      #|jordan([[3, 1, 0], [0, 3, 0], [0, 0, 3]])
+      #|linsolve([[1, 1, 1]], [1])
+      #|pinv([[1], [1]])
+      #|diag(diagonalize(A)[2])
+    ),
+    content=(
+      #|A := [[2, 1], [1, 2]]
+      #|1
+      #|[[[2*sqrt(5)/5, -sqrt(5)/5], [sqrt(5)/5, 2*sqrt(5)/5]], [[sqrt(5), 4*sqrt(5)/5], [0, 3*sqrt(5)/5]]]
+      #|[[e/2 + exp(3)/2, -e/2 + exp(3)/2], [-e/2 + exp(3)/2, e/2 + exp(3)/2]]
+      #|x^2 - 4*x + 3
+      #|[[3, 1, 0], [0, 3, 0], [0, 0, 3]]
+      #|[-t1 - t2 + 1, t1, t2]
+      #|[[1/2, 1/2]]
+      #|[3, 1]
+    ),
+  )
+}
+
+///|
+test "number theory" {
+  inspect(
+    run(
+      #|primepi(10^7)
+      #|prime(100)
+      #|totient(10^12)
+      #|crt([3, 5], [4, 6])
+      #|discrete_log(2, 3, 11)
+      #|lucas(10)
+      #|digits(255, 16)
+      #|primorial(10)
+      #|iroot(10^30, 3)
+    ),
+    content=(
+      #|664579
+      #|541
+      #|400000000000
+      #|11
+      #|8
+      #|123
+      #|[15, 15]
+      #|210
+      #|10000000000
+
+    ),
+  )
+}

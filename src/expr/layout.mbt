@@ -36,7 +36,12 @@ fn is_matrix(xs : Array[Expr]) -> Bool {
     return false
   }
   guard xs[0] is List(first) && first.length() > 0 else { return false }
-  xs.iter().all(r => r is List(row) && row.length() == first.length())
+  // Rows of plain entries only: a list of matrices stays a list.
+  xs.iter().all(r => {
+    r is List(row) &&
+    row.length() == first.length() &&
+    !row.iter().any(c => c is List(_))
+  })
 }
 
 ///|
@@ -634,6 +639,14 @@ fn mathml_box(b : Box, sb : StringBuilder) -> Unit {
 
 ///|
 fn fenced(open : String, close : String, x : Box, sb : StringBuilder) -> Unit {
+  if open == "[" && x is Matrix(_) {
+    // Brackets drawn with CSS: stretchy operators need a math font with a
+    // MATH table, which many systems lack.
+    sb.write_string("<mrow class=\"bmatrix\">")
+    mathml_box(x, sb)
+    sb.write_string("</mrow>")
+    return
+  }
   sb.write_string("<mrow><mo stretchy=\"true\">" + open + "</mo>")
   mathml_box(x, sb)
   sb.write_string("<mo stretchy=\"true\">" + close + "</mo></mrow>")

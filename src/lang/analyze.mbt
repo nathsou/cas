@@ -16,6 +16,20 @@ pub let builtin_names : Array[String] = [
   "root", "exp", "log", "ln", "sin", "cos", "tan", "cot", "sec", "csc", "asin", "acos",
   "atan", "sinh", "cosh", "tanh", "asinh", "acosh", "atanh", "abs", "floor", "ceil",
   "sign", "gamma", "erf", "pi", "oo", "I", "E",
+  // number theory
+  "primepi", "nthprime", "primes", "prevprime", "primefactors", "totient", "carmichael",
+  "divisors", "numdivisors", "divisor_sigma", "mobius", "jacobi", "legendre", "modinv",
+  "gcdex", "crt", "primitive_root", "discrete_log", "sqrtmod", "fibonacci", "lucas",
+  "primorial", "isqrt", "iroot", "issquare", "listplot", "scatter",
+  // complex analysis
+  "expand_complex", "rectform", "from_polar", "cis", "residue", "residues", "poles",
+  "contour_integral", "laurent", "is_analytic", "cauchy_riemann", "harmonic_conjugate",
+  "cplot",
+  // linear algebra
+  "minor", "cofactor", "adjugate", "lu", "qr", "cholesky", "gram_schmidt",
+  "diagonalize", "jordan", "minpoly", "expm", "matfun", "linsolve", "lstsq", "pinv",
+  "singular_values", "neigenvals", "kron", "hstack", "vstack", "columnspace",
+  "rowspace", "issymmetric", "projection",
 ]
 
 ///|

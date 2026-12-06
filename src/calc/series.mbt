@@ -553,7 +553,11 @@ pub fn series(e : Expr, x : String, a : Expr, n : Int32) -> Expr {
       @expr.sub(Sym(x), a),
     )
   }
-  match expand_series(body, t, point, n) {
+  let expanded = match expand_series(body, t, point, n) {
+    None => expand_series(rewrite_trig(body), t, point, n)
+    r => r
+  }
+  match expanded {
     None => Fn("series", [e, Sym(x), a, ex_int(n)])
     Some(s) => {
       let terms : Array[Expr] = []

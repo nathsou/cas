@@ -8,21 +8,6 @@ pub(all) struct Disc {
 }
 
 ///|
-fn rewrite_trig(e : Expr) -> Expr {
-  @expr.transform(e, fn(x) {
-    match x {
-      Fn("tan", [u]) => @expr.div(@expr.sin(u), @expr.cos(u))
-      Fn("cot", [u]) => @expr.div(@expr.cos(u), @expr.sin(u))
-      Fn("sec", [u]) => @expr.div(@expr.one, @expr.cos(u))
-      Fn("csc", [u]) => @expr.div(@expr.one, @expr.sin(u))
-      Fn("tanh", [u]) =>
-        @expr.div(@expr.func("sinh", [u]), @expr.func("cosh", [u]))
-      _ => x
-    }
-  })
-}
-
-///|
 fn cabs_value(e : Expr) -> Double? {
   match @expr.complex_value(e) {
     Some(z) => Some(z.abs())
@@ -112,7 +97,7 @@ pub fn poles(
   z : String,
   disc : Disc?,
 ) -> Result[Array[(Expr, Int)], String] {
-  let g = @poly.together(rewrite_trig(f))
+  let g = @poly.together(@calc.rewrite_trig(f))
   let (_, den) = g.numer_denom()
   let factors = match den {
     Mul(fs) => fs
@@ -141,7 +126,7 @@ pub fn poles(
         }
       None => ()
     }
-    match @calc.laurent_order(rewrite_trig(f), z, p) {
+    match @calc.laurent_order(@calc.rewrite_trig(f), z, p) {
       Some(v) => if v < 0 { out.push((p, -v)) }
       None => return Err("cannot expand \{@expr.to_text(f)} around \{@expr.to_text(p)}")
     }
@@ -162,7 +147,7 @@ pub fn residues(
   }
   let out : Array[(Expr, Expr)] = []
   for pk in ps {
-    match @calc.residue(rewrite_trig(f), z, pk.0) {
+    match @calc.residue(@calc.rewrite_trig(f), z, pk.0) {
       Some(r) => out.push((pk.0, r))
       None => return Err("cannot compute the residue at \{@expr.to_text(pk.0)}")
     }

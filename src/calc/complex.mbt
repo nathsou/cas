@@ -250,9 +250,25 @@ pub fn complex_arg(e : Expr) -> Expr? {
 }
 
 ///|
+/// tan, cot, sec, csc and tanh as quotients of sin, cos, sinh and cosh.
+pub fn rewrite_trig(e : Expr) -> Expr {
+  @expr.transform(e, fn(x) {
+    match x {
+      Fn("tan", [u]) => @expr.div(@expr.sin(u), @expr.cos(u))
+      Fn("cot", [u]) => @expr.div(@expr.cos(u), @expr.sin(u))
+      Fn("sec", [u]) => @expr.div(@expr.one, @expr.cos(u))
+      Fn("csc", [u]) => @expr.div(@expr.one, @expr.sin(u))
+      Fn("tanh", [u]) =>
+        @expr.div(@expr.func("sinh", [u]), @expr.func("cosh", [u]))
+      _ => x
+    }
+  })
+}
+
+///|
 /// Residue of f at z = z0.
 pub fn residue(f : Expr, z : String, z0 : Expr) -> Expr? {
-  laurent_coeff(f, z, z0, -1)
+  laurent_coeff(rewrite_trig(f), z, z0, -1)
 }
 
 ///|

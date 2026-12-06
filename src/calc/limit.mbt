@@ -106,7 +106,16 @@ pub fn limit(e : Expr, x : String, a : Expr, dir~ : String = "+-") -> Expr {
   }
   match result {
     Some(v) => v
-    None => Fn("Limit", [e, Sym(x), a])
+    None => {
+      let r = rewrite_trig(e)
+      if r != e {
+        match limit(r, x, a, dir~) {
+          Fn("Limit", _) => ()
+          v => return v
+        }
+      }
+      Fn("Limit", [e, Sym(x), a])
+    }
   }
 }
 

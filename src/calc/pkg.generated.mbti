@@ -48,6 +48,8 @@ pub fn powsimp(@expr.Expr) -> @expr.Expr
 
 pub fn residue(@expr.Expr, String, @expr.Expr) -> @expr.Expr?
 
+pub fn rewrite_trig(@expr.Expr) -> @expr.Expr
+
 pub fn series(@expr.Expr, String, @expr.Expr, Int32) -> @expr.Expr
 
 pub fn simplify(@expr.Expr) -> @expr.Expr
