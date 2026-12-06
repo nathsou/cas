@@ -1,0 +1,21 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/kernel"
+
+// Values
+pub fn kernel_analyze(String) -> String
+
+pub fn kernel_complete(String) -> String
+
+pub fn kernel_eval(String) -> String
+
+pub fn kernel_preview(String) -> String
+
+pub fn kernel_reset() -> Unit
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits

@@ -44,6 +44,8 @@ pub fn solve(@expr.Expr, String) -> Array[@expr.Expr]?
 
 pub fn solve_system(Array[@expr.Expr], Array[String]) -> Array[Array[@expr.Expr]]?
 
+pub fn sort_solutions(Array[@expr.Expr]) -> Array[@expr.Expr]
+
 pub fn to_zero_form(@expr.Expr) -> @expr.Expr
 
 pub fn trace(Array[Array[@expr.Expr]]) -> @expr.Expr

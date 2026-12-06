@@ -190,6 +190,14 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       paren_if(bs + "^" + xs, ctx > prec_pow)
     }
     Fn("factorial", [x]) => text_prec(x, prec_atom) + "!"
+    Fn("Lambda", [List(ps), body]) => {
+      let head = if ps.length() == 1 {
+        text_prec(ps[0], 0)
+      } else {
+        "(" + ps.map(a => text_prec(a, 0)).join(", ") + ")"
+      }
+      paren_if(head + " -> " + text_prec(body, 0), ctx > 0)
+    }
     Fn(name, args) =>
       name + "(" + args.map(a => text_prec(a, 0)).join(", ") + ")"
     List(xs) => "[" + xs.map(a => text_prec(a, 0)).join(", ") + "]"

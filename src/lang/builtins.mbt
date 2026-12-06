@@ -1,0 +1,1118 @@
+// Builtin functions of the notebook language.
+
+///|
+/// Parses a decimal literal such as 1.25 or 3e-4 exactly, then rounds.
+fn parse_decimal(s : String) -> Double? {
+  let chars = s.to_array()
+  let mut mant = @num.Integer::zero()
+  let ten = @num.Integer::from_int(10)
+  let mut scale = 0
+  let mut i = 0
+  let mut seen_dot = false
+  let mut digits = 0
+  while i < chars.length() && chars[i] != 'e' && chars[i] != 'E' {
+    let c = chars[i]
+    if c == '.' {
+      if seen_dot {
+        return None
+      }
+      seen_dot = true
+    } else if c >= '0' && c <= '9' {
+      mant = mant.mul(ten).add(@num.Integer::from_int(c.to_int() - '0'.to_int()))
+      digits += 1
+      if seen_dot {
+        scale -= 1
+      }
+    } else {
+      return None
+    }
+    i += 1
+  }
+  if digits == 0 {
+    return None
+  }
+  if i < chars.length() {
+    i += 1
+    let mut sign = 1
+    if i < chars.length() && (chars[i] == '-' || chars[i] == '+') {
+      if chars[i] == '-' {
+        sign = -1
+      }
+      i += 1
+    }
+    let mut ex = 0
+    let mut nd = 0
+    while i < chars.length() && chars[i] >= '0' && chars[i] <= '9' {
+      ex = ex * 10 + (chars[i].to_int() - '0'.to_int())
+      if ex > 100000 {
+        return None
+      }
+      nd += 1
+      i += 1
+    }
+    if nd == 0 || i < chars.length() {
+      return None
+    }
+    scale += sign * ex
+  }
+  if scale > 400 {
+    return Some(if mant.is_zero() { 0.0 } else { @double.infinity })
+  }
+  if scale < -400 - digits {
+    return Some(0.0)
+  }
+  let r = if scale >= 0 {
+    @num.Rational::from_integer(mant.mul(ten.pow(scale)))
+  } else {
+    @num.Rational::new(mant, ten.pow(-scale))
+  }
+  Some(r.to_double())
+}
+
+///|
+fn sym_name(e : Expr, what : String) -> String raise EvalError {
+  match e {
+    Sym(s) => s
+    _ => raise EvalError("\{what} must be a symbol, got \{@expr.to_text(e)}")
+  }
+}
+
+///|
+fn int_arg(e : Expr, what : String) -> Int raise EvalError {
+  match e.as_int() {
+    Some(k) => k
+    None => raise EvalError("\{what} must be an integer, got \{@expr.to_text(e)}")
+  }
+}
+
+///|
+fn matrix_arg(e : Expr, fname : String) -> Array[Array[Expr]] raise EvalError {
+  match @solve.as_matrix(e) {
+    Some(m) => m
+    None => raise EvalError("\{fname} expects a matrix (a list of equal-length rows)")
+  }
+}
+
+///|
+fn square_arg(e : Expr, fname : String) -> Array[Array[Expr]] raise EvalError {
+  let m = matrix_arg(e, fname)
+  if m.length() != m[0].length() {
+    raise EvalError("\{fname} expects a square matrix")
+  }
+  m
+}
+
+///|
+fn arity(fname : String, args : Array[Expr], lo : Int, hi : Int) -> Unit raise EvalError {
+  let n = args.length()
+  if n < lo || n > hi {
+    let want = if lo == hi {
+      "\{lo}"
+    } else if hi > 100 {
+      "at least \{lo}"
+    } else {
+      "\{lo} to \{hi}"
+    }
+    raise EvalError("\{fname} expects \{want} argument(s), got \{n}")
+  }
+}
+
+///|
+/// Picks the variable: explicit argument, or the only free symbol.
+fn main_var(e : Expr, args : Array[Expr], idx : Int, fname : String) -> String raise EvalError {
+  if args.length() > idx {
+    return sym_name(args[idx], "the variable of \{fname}")
+  }
+  let fs = @expr.free_symbols(e)
+  if fs.length() == 1 {
+    fs[0]
+  } else if fs.length() == 0 {
+    "x"
+  } else {
+    raise EvalError(
+      "\{fname}: several symbols (\{fs.join(", ")}); say which variable to use",
+    )
+  }
+}
+
+///|
+/// Maps `f` over lists (so that functions thread over vectors/matrices).
+fn thread(e : Expr, f : (Expr) -> Expr raise?) -> Expr raise? {
+  match e {
+    List(xs) => List(xs.map(x => thread(x, f)))
+    Rel(op, a, b) => Rel(op, f(a), f(b))
+    _ => f(e)
+  }
+}
+
+///|
+fn integer_of(e : Expr) -> @num.Integer? {
+  match e {
+    Num(r) if r.is_integer() => Some(r.num())
+    _ => None
+  }
+}
+
+///|
+fn re_im(e : Expr) -> (Expr, Expr) {
+  let v = @poly.expand(e)
+  match @poly.coeffs_in(v, @expr.imag) {
+    Some([a]) => (a, @expr.zero)
+    Some([a, b]) => (a, b)
+    _ => (@expr.func("re", [e]), @expr.func("im", [e]))
+  }
+}
+
+///|
+fn as_equation_zero(e : Expr) -> Expr {
+  match e {
+    Rel("=", a, b) => @expr.sub(a, b)
+    _ => e
+  }
+}
+
+///|
+fn bool_of(e : Expr) -> Bool? {
+  match e {
+    Bool(b) => Some(b)
+    Rel(op, a, b) =>
+      match compare(op, a, b) {
+        Bool(v) => Some(v)
+        _ =>
+          if op == "=" {
+            let d = @calc.simplify(@expr.sub(a, b))
+            if d.is_zero() {
+              Some(true)
+            } else if d.is_number() {
+              Some(false)
+            } else {
+              None
+            }
+          } else {
+            None
+          }
+      }
+    _ =>
+      match @expr.to_double(@expr.evalf(e)) {
+        Some(v) => Some(v != 0.0)
+        None => None
+      }
+  }
+}
+
+///|
+/// Applies a callable value (lambda, or the name of a user/builtin function).
+pub fn Session::apply(
+  self : Session,
+  f : Expr,
+  args : Array[Expr],
+) -> Expr raise EvalError {
+  match f {
+    Fn("Lambda", _) => apply_lambda(f, args)
+    Sym(name) => {
+      let asts = args.mapi((i, _) => Ast::AIdent("__arg\{i}"))
+      let env : Map[String, Expr] = Map([])
+      for i, a in args {
+        env["__arg\{i}"] = a
+      }
+      self.call(name, asts, env)
+    }
+    _ => raise EvalError("\{@expr.to_text(f)} is not a function")
+  }
+}
+
+///|
+fn integer_range(a : Expr, b : Expr) -> (Int, Int)? {
+  match (a.as_int(), b.as_int()) {
+    (Some(x), Some(y)) if y - x < 100000 => Some((x, y))
+    _ => None
+  }
+}
+
+///|
+/// Builtins that must see their arguments unevaluated.
+fn Session::lazy_builtin(
+  self : Session,
+  name : String,
+  args : Array[Ast],
+  env : Map[String, Expr],
+) -> Expr? raise EvalError {
+  if self.funcs.contains(name) {
+    return None
+  }
+  match name {
+    "clear" | "unset" => {
+      let names : Array[Expr] = []
+      for a in args {
+        guard a is AIdent(n) else {
+          raise EvalError("clear expects variable or function names")
+        }
+        self.vars.remove(n)
+        self.funcs.remove(n)
+        names.push(Sym(n))
+      }
+      Some(Fn("Cleared", names))
+    }
+    "if" => {
+      if args.length() != 3 && args.length() != 2 {
+        raise EvalError("if expects 2 or 3 arguments: if(condition, then, else)")
+      }
+      let c = self.eval(args[0], env)
+      match bool_of(c) {
+        Some(true) => Some(self.eval(args[1], env))
+        Some(false) =>
+          Some(
+            if args.length() == 3 {
+              self.eval(args[2], env)
+            } else {
+              Str("")
+            },
+          )
+        None =>
+          if self.quote_user {
+            Some(
+              Fn(
+                "if",
+                [c, self.eval(args[1], env)] +
+                (if args.length() == 3 { [self.eval(args[2], env)] } else { [] }),
+              ),
+            )
+          } else {
+            raise EvalError(
+              "if: cannot decide the condition \{@expr.to_text(c)}",
+            )
+          }
+      }
+    }
+    "seq" | "table" => {
+      if args.length() != 4 && args.length() != 5 {
+        raise EvalError("seq expects (expr, k, from, to[, step])")
+      }
+      guard args[1] is AIdent(k) else {
+        raise EvalError("seq: the second argument must be a variable name")
+      }
+      let a = self.eval(args[2], env)
+      let b = self.eval(args[3], env)
+      let step = if args.length() == 5 {
+        self.eval(args[4], env)
+      } else {
+        @expr.one
+      }
+      let out : Array[Expr] = []
+      let mut v = a
+      let inner = env.copy()
+      for count = 0; ; count = count + 1 {
+        let d = @expr.to_double(@expr.evalf(@expr.sub(b, v)))
+        let sd = @expr.to_double(@expr.evalf(step))
+        match (d, sd) {
+          (Some(dd), Some(s)) => {
+            if s == 0.0 {
+              raise EvalError("seq: step must not be zero")
+            }
+            if (s > 0.0 && dd < -1.0e-12) || (s < 0.0 && dd > 1.0e-12) {
+              break
+            }
+          }
+          _ => raise EvalError("seq: bounds must be numbers")
+        }
+        if count >= 100000 {
+          raise EvalError("seq: too many elements")
+        }
+        inner[k] = v
+        out.push(self.eval(args[0], inner))
+        v = @expr.add([v, step])
+      }
+      Some(List(out))
+    }
+    "sum" | "product" => {
+      if args.length() != 4 {
+        return None
+      }
+      guard args[1] is AIdent(k) else { return None }
+      let a = self.eval(args[2], env)
+      let b = self.eval(args[3], env)
+      match integer_range(a, b) {
+        Some((lo, hi)) if hi - lo <= 2000 => {
+          let inner = env.copy()
+          let terms : Array[Expr] = []
+          for i = lo; i <= hi; i = i + 1 {
+            inner[k] = Expr::int(i)
+            terms.push(self.eval(args[0], inner))
+          }
+          Some(
+            if name == "sum" {
+              @expr.add(terms)
+            } else {
+              @expr.mul(terms)
+            },
+          )
+        }
+        _ => {
+          let inner = env.copy()
+          inner[k] = Sym(k)
+          let body = self.eval(args[0], inner)
+          if name == "sum" {
+            Some(@calc.summation(body, k, a, b))
+          } else {
+            Some(Fn("product", [body, Sym(k), a, b]))
+          }
+        }
+      }
+    }
+    _ => None
+  }
+}
+
+///|
+fn solutions_list(xs : Array[Expr]) -> Expr {
+  List(xs)
+}
+
+///|
+fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr raise EvalError {
+  match name {
+    // --- algebra -------------------------------------------------------
+    "expand" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @poly.expand)
+    }
+    "factor" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @poly.factor)
+    }
+    "simplify" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.simplify)
+    }
+    "cancel" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @poly.cancel)
+    }
+    "together" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @poly.together)
+    }
+    "apart" => {
+      arity(name, a, 1, 2)
+      let x = main_var(a[0], a, 1, name)
+      thread(a[0], e => @poly.apart(e, Sym(x)))
+    }
+    "sqf" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @poly.sqf)
+    }
+    "trigsimp" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.trigsimp)
+    }
+    "expand_trig" | "trigexpand" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.expand_trig)
+    }
+    "expand_log" | "logexpand" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.expand_log)
+    }
+    "logcombine" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.logcombine)
+    }
+    "powsimp" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.powsimp)
+    }
+    "trig_to_exp" | "exponentialize" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.trig_to_exp)
+    }
+    "exp_to_trig" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @calc.exp_to_trig)
+    }
+    "numer" | "denom" => {
+      arity(name, a, 1, 1)
+      thread(a[0], e => {
+        let (n, d) = @poly.together(e).numer_denom()
+        if name == "numer" {
+          n
+        } else {
+          d
+        }
+      })
+    }
+    "gcd" | "lcm" => {
+      arity(name, a, 1, 1000)
+      let items = match a {
+        [List(xs)] => xs
+        _ => a
+      }
+      if items.length() == 0 {
+        raise EvalError("\{name} needs at least one argument")
+      }
+      let mut acc = items[0]
+      for v in items[1:] {
+        acc = match (integer_of(acc), integer_of(v)) {
+          (Some(x), Some(y)) =>
+            Expr::integer(if name == "gcd" { x.gcd(y) } else { x.lcm(y) })
+          _ =>
+            if name == "gcd" {
+              @poly.gcd_expr(acc, v)
+            } else {
+              @poly.lcm_expr(acc, v)
+            }
+        }
+      }
+      acc
+    }
+    "degree" => {
+      arity(name, a, 1, 2)
+      let x = main_var(a[0], a, 1, name)
+      match @poly.degree(a[0], Sym(x)) {
+        Some(d) => Expr::int(d)
+        None => raise EvalError("degree: not a polynomial in \{x}")
+      }
+    }
+    "coeffs" => {
+      arity(name, a, 1, 2)
+      let x = main_var(a[0], a, 1, name)
+      match @poly.coeffs_in(@poly.expand(a[0]), Sym(x)) {
+        Some(cs) => List(cs)
+        None => raise EvalError("coeffs: not a polynomial in \{x}")
+      }
+    }
+    "coeff" => {
+      arity(name, a, 3, 3)
+      let x = sym_name(a[1], "the variable of coeff")
+      let k = int_arg(a[2], "the power in coeff")
+      match @poly.coeffs_in(@poly.expand(a[0]), Sym(x)) {
+        Some(cs) => if k >= 0 && k < cs.length() { cs[k] } else { @expr.zero }
+        None => raise EvalError("coeff: not a polynomial in \{x}")
+      }
+    }
+    "quo" | "rem" | "divide" => {
+      arity(name, a, 2, 3)
+      match (integer_of(a[0]), integer_of(a[1])) {
+        (Some(x), Some(y)) if !y.is_zero() => {
+          let (q, r) = x.divmod(y)
+          return match name {
+            "quo" => Expr::integer(q)
+            "rem" => Expr::integer(r)
+            _ => List([Expr::integer(q), Expr::integer(r)])
+          }
+        }
+        _ => ()
+      }
+      let x = main_var(@expr.add([a[0], a[1]]), a, 2, name)
+      match @poly.poly_divide(a[0], a[1], Sym(x)) {
+        Some((q, r)) =>
+          match name {
+            "quo" => q
+            "rem" => r
+            _ => List([q, r])
+          }
+        None => raise EvalError("\{name}: arguments must be polynomials in \{x}")
+      }
+    }
+    "resultant" => {
+      arity(name, a, 2, 3)
+      let x = main_var(@expr.add([a[0], a[1]]), a, 2, name)
+      match @poly.resultant_expr(a[0], a[1], Sym(x)) {
+        Some(r) => r
+        None => raise EvalError("resultant: arguments must be polynomials")
+      }
+    }
+    "discriminant" | "disc" => {
+      arity(name, a, 1, 2)
+      let x = main_var(a[0], a, 1, name)
+      let p = @poly.expand(a[0])
+      guard @poly.coeffs_in(p, Sym(x)) is Some(cs) && cs.length() >= 2 else {
+        raise EvalError("discriminant: needs a polynomial of degree >= 1")
+      }
+      let n = cs.length() - 1
+      guard @poly.resultant_expr(p, @calc.diff(p, x), Sym(x)) is Some(r) else {
+        raise EvalError("discriminant: not a polynomial")
+      }
+      let sign = if n * (n - 1) / 2 % 2 == 1 { -1 } else { 1 }
+      @poly.expand(@expr.div(@expr.mul([Expr::int(sign), r]), cs[n]))
+    }
+    // --- calculus ------------------------------------------------------
+    "diff" | "D" | "derivative" => {
+      arity(name, a, 1, 100)
+      if a.length() == 1 {
+        let x = main_var(a[0], a, 1, name)
+        return thread(a[0], e => @calc.diff(e, x))
+      }
+      let mut e = a[0]
+      let mut i = 1
+      while i < a.length() {
+        let x = sym_name(a[i], "the variable of diff")
+        let n = if i + 1 < a.length() && a[i + 1].as_int() is Some(k) {
+          i += 1
+          k
+        } else {
+          1
+        }
+        if n < 0 {
+          raise EvalError("diff: order must be non-negative")
+        }
+        e = thread(e, v => @calc.diff_n(v, x, n))
+        i += 1
+      }
+      e
+    }
+    "integrate" | "int" | "integral" => {
+      arity(name, a, 1, 4)
+      let x = main_var(a[0], a, 1, name)
+      match a.length() {
+        1 | 2 => thread(a[0], e => @calc.integrate(e, x))
+        4 => thread(a[0], e => @calc.integrate_definite(e, x, a[2], a[3]))
+        _ => raise EvalError("integrate expects (f, x) or (f, x, a, b)")
+      }
+    }
+    "nintegrate" | "NIntegrate" | "quad" => {
+      arity(name, a, 4, 4)
+      let x = sym_name(a[1], "the variable of nintegrate")
+      let v = @calc.nintegrate(a[0], x, a[2], a[3])
+      if v.is_nan() {
+        raise EvalError("nintegrate: could not evaluate the integrand numerically")
+      }
+      Float(v)
+    }
+    "limit" | "lim" => {
+      arity(name, a, 1, 4)
+      let x = main_var(a[0], a, 1, name)
+      let point = if a.length() >= 3 { a[2] } else { @expr.zero }
+      let dir = if a.length() == 4 {
+        match a[3] {
+          Str("+") | Str("right") => "+"
+          Str("-") | Str("left") => "-"
+          _ => raise EvalError("limit: direction must be \"+\" or \"-\"")
+        }
+      } else {
+        "+-"
+      }
+      thread(a[0], e => @calc.limit(e, x, point, dir~))
+    }
+    "series" | "taylor" => {
+      arity(name, a, 1, 4)
+      let x = main_var(a[0], a, 1, name)
+      let point = if a.length() >= 3 { a[2] } else { @expr.zero }
+      let n = if a.length() == 4 { int_arg(a[3], "the order of series") } else { 6 }
+      if n < 1 || n > 60 {
+        raise EvalError("series: order must be between 1 and 60")
+      }
+      @calc.series(a[0], x, point, n)
+    }
+    "sum" => {
+      arity(name, a, 4, 4)
+      let k = sym_name(a[1], "the index of sum")
+      @calc.summation(a[0], k, a[2], a[3])
+    }
+    "product" => Fn("product", a)
+    // --- solving -------------------------------------------------------
+    "solve" => {
+      arity(name, a, 1, 2)
+      match a[0] {
+        List(eqs) => {
+          let vars = if a.length() == 2 {
+            match a[1] {
+              List(vs) => vs.map(v => sym_name(v, "each unknown"))
+              v => [sym_name(v, "the unknown")]
+            }
+          } else {
+            let fs : Array[String] = []
+            for e in eqs {
+              for s in @expr.free_symbols(e) {
+                if !fs.contains(s) {
+                  fs.push(s)
+                }
+              }
+            }
+            fs.sort()
+            fs
+          }
+          match @solve.solve_system(eqs, vars) {
+            Some(sols) => List(sols.map(s => List(s)))
+            None => raise EvalError("solve: could not solve this system")
+          }
+        }
+        eq => {
+          let x = main_var(as_equation_zero(eq), a, 1, name)
+          match @solve.solve(eq, x) {
+            Some(vs) => solutions_list(vs)
+            None => raise EvalError("solve: could not solve for \{x}")
+          }
+        }
+      }
+    }
+    "nsolve" | "findroot" => {
+      arity(name, a, 1, 3)
+      let f = as_equation_zero(a[0])
+      let x = main_var(f, a, 1, name)
+      let x0 = if a.length() == 3 {
+        match @expr.to_double(@expr.evalf(a[2])) {
+          Some(v) => v
+          None => raise EvalError("nsolve: the starting point must be a number")
+        }
+      } else {
+        1.0
+      }
+      match @solve.nsolve(f, x, x0) {
+        Some(v) => Float(v)
+        None => raise EvalError("nsolve: Newton's method did not converge")
+      }
+    }
+    "roots" | "nroots" => {
+      arity(name, a, 1, 2)
+      let f = as_equation_zero(a[0])
+      let x = main_var(f, a, 1, name)
+      match @poly.coeffs_in(@poly.expand(f), Sym(x)) {
+        Some(cs) =>
+          match @solve.numeric_roots(cs) {
+            Some(rs) => List(rs)
+            None => raise EvalError("roots: coefficients must be numeric")
+          }
+        None => raise EvalError("roots: not a polynomial in \{x}")
+      }
+    }
+    "subs" | "substitute" => {
+      arity(name, a, 2, 3)
+      let pairs : Array[(Expr, Expr)] = []
+      if a.length() == 3 {
+        pairs.push((a[1], a[2]))
+      } else {
+        let eqs = match a[1] {
+          List(xs) => xs
+          e => [e]
+        }
+        for eq in eqs {
+          match eq {
+            Rel("=", l, r) => pairs.push((l, r))
+            List(inner) =>
+              for q in inner {
+                match q {
+                  Rel("=", l, r) => pairs.push((l, r))
+                  _ => raise EvalError("subs: expected equations like x = 2")
+                }
+              }
+            _ => raise EvalError("subs: expected equations like x = 2")
+          }
+        }
+      }
+      let m : Map[String, Expr] = Map([])
+      let others : Array[(Expr, Expr)] = []
+      for p in pairs {
+        match p.0 {
+          Sym(s) => m[s] = p.1
+          _ => others.push(p)
+        }
+      }
+      let mut e = a[0]
+      for p in others {
+        e = @expr.subs(e, p.0, p.1)
+      }
+      if m.length() > 0 {
+        e = @expr.subs_map(e, m)
+      }
+      e
+    }
+    // --- numerics ------------------------------------------------------
+    "N" | "evalf" | "float" | "numeric" => {
+      arity(name, a, 1, 2)
+      thread(a[0], v => @expr.evalf(v))
+    }
+    "factorint" => {
+      arity(name, a, 1, 1)
+      match integer_of(a[0]) {
+        Some(n) if !n.is_zero() => {
+          let (fs, _) = n.abs().factor()
+          List(fs.map(pk => List([Expr::integer(pk.0), Expr::int(pk.1)])))
+        }
+        _ => raise EvalError("factorint expects a non-zero integer")
+      }
+    }
+    "isprime" | "is_prime" => {
+      arity(name, a, 1, 1)
+      match integer_of(a[0]) {
+        Some(n) => Bool(n.is_prime())
+        None => raise EvalError("isprime expects an integer")
+      }
+    }
+    "nextprime" => {
+      arity(name, a, 1, 1)
+      match integer_of(a[0]) {
+        Some(n) => Expr::integer(n.next_prime())
+        None => raise EvalError("nextprime expects an integer")
+      }
+    }
+    "mod" => {
+      arity(name, a, 2, 2)
+      match (integer_of(a[0]), integer_of(a[1])) {
+        (Some(x), Some(m)) if !m.is_zero() => Expr::integer(x.fmod(m))
+        _ =>
+          match (@expr.to_double(@expr.evalf(a[0])), @expr.to_double(@expr.evalf(a[1]))) {
+            (Some(x), Some(m)) if m != 0.0 =>
+              Float(x - m * (x / m).floor())
+            _ => Fn("mod", a)
+          }
+      }
+    }
+    "powmod" => {
+      arity(name, a, 3, 3)
+      match (integer_of(a[0]), integer_of(a[1]), integer_of(a[2])) {
+        (Some(b), Some(e), Some(m)) if !e.is_neg() && !m.is_zero() =>
+          Expr::integer(b.powmod(e, m))
+        _ => raise EvalError("powmod expects integers (base, exponent >= 0, modulus)")
+      }
+    }
+    "re" | "im" | "conjugate" | "conj" => {
+      arity(name, a, 1, 1)
+      thread(a[0], v => {
+        let (r, i) = re_im(v)
+        match name {
+          "re" => r
+          "im" => i
+          _ => @expr.sub(r, @expr.mul([i, @expr.imag]))
+        }
+      })
+    }
+    "arg" => {
+      arity(name, a, 1, 1)
+      let (r, i) = re_im(a[0])
+      @expr.func("atan2", [i, r])
+    }
+    // --- lists & equations --------------------------------------------
+    "lhs" | "rhs" => {
+      arity(name, a, 1, 1)
+      thread(a[0], v => v) |> ignore
+      match a[0] {
+        Rel(_, l, r) => if name == "lhs" { l } else { r }
+        _ => raise EvalError("\{name} expects an equation or inequality")
+      }
+    }
+    "length" | "len" | "size" => {
+      arity(name, a, 1, 1)
+      match a[0] {
+        List(xs) => Expr::int(xs.length())
+        Str(s) => Expr::int(s.length())
+        _ => raise EvalError("length expects a list")
+      }
+    }
+    "map" => {
+      arity(name, a, 2, 2)
+      match a[1] {
+        List(xs) => {
+          let out : Array[Expr] = []
+          for x in xs {
+            out.push(self.apply(a[0], [x]))
+          }
+          List(out)
+        }
+        _ => raise EvalError("map expects (function, list)")
+      }
+    }
+    "select" | "filter" => {
+      arity(name, a, 2, 2)
+      match a[1] {
+        List(xs) => {
+          let out : Array[Expr] = []
+          for x in xs {
+            if bool_of(self.apply(a[0], [x])) is Some(true) {
+              out.push(x)
+            }
+          }
+          List(out)
+        }
+        _ => raise EvalError("select expects (predicate, list)")
+      }
+    }
+    "range" => {
+      arity(name, a, 1, 3)
+      let (lo, hi, st) = match a.length() {
+        1 => (1, int_arg(a[0], "range bound"), 1)
+        2 => (int_arg(a[0], "range bound"), int_arg(a[1], "range bound"), 1)
+        _ =>
+          (
+            int_arg(a[0], "range bound"),
+            int_arg(a[1], "range bound"),
+            int_arg(a[2], "range step"),
+          )
+      }
+      if st == 0 {
+        raise EvalError("range: step must not be zero")
+      }
+      if (hi - lo) / st > 100000 {
+        raise EvalError("range: too many elements")
+      }
+      let out : Array[Expr] = []
+      let mut i = lo
+      while (st > 0 && i <= hi) || (st < 0 && i >= hi) {
+        out.push(Expr::int(i))
+        i += st
+      }
+      List(out)
+    }
+    "total" => {
+      arity(name, a, 1, 1)
+      match a[0] {
+        List(xs) => @expr.add(xs)
+        _ => raise EvalError("total expects a list")
+      }
+    }
+    "first" | "last" | "rest" | "reverse" | "sort" | "flatten" => {
+      arity(name, a, 1, 1)
+      guard a[0] is List(xs) else { raise EvalError("\{name} expects a list") }
+      match name {
+        "first" | "last" if xs.length() == 0 =>
+          raise EvalError("\{name}: the list is empty")
+        "first" => xs[0]
+        "last" => xs[xs.length() - 1]
+        "rest" => List(if xs.length() == 0 { [] } else { xs[1:].to_owned() })
+        "reverse" => List(xs.rev())
+        "sort" => {
+          let ys = xs.copy()
+          ys.sort_by((u, v) => {
+            match (@expr.to_double(@expr.evalf(u)), @expr.to_double(@expr.evalf(v))) {
+              (Some(p), Some(q)) => p.compare(q)
+              _ => @expr.cmp(u, v)
+            }
+          })
+          List(ys)
+        }
+        _ => {
+          let out : Array[Expr] = []
+          fn go(e : Expr) {
+            match e {
+              List(ys) => for y in ys { go(y) }
+              _ => out.push(e)
+            }
+          }
+          go(a[0])
+          List(out)
+        }
+      }
+    }
+    "join" | "concat" => {
+      let out : Array[Expr] = []
+      for v in a {
+        match v {
+          List(xs) => out.push_iter(xs.iter())
+          _ => out.push(v)
+        }
+      }
+      List(out)
+    }
+    "max" | "min" => {
+      arity(name, a, 1, 1000)
+      let items = match a {
+        [List(xs)] => xs
+        _ => a
+      }
+      let mut best : (Expr, Double)? = None
+      for v in items {
+        match @expr.to_double(@expr.evalf(v)) {
+          Some(d) =>
+            match best {
+              None => best = Some((v, d))
+              Some((_, bd)) =>
+                if (name == "max" && d > bd) || (name == "min" && d < bd) {
+                  best = Some((v, d))
+                }
+            }
+          None => return Fn(name, items)
+        }
+      }
+      match best {
+        Some((v, _)) => v
+        None => raise EvalError("\{name} needs at least one value")
+      }
+    }
+    // --- linear algebra -------------------------------------------------
+    "det" | "determinant" => {
+      arity(name, a, 1, 1)
+      match @solve.det(square_arg(a[0], name)) {
+        Some(d) => d
+        None => raise EvalError("det expects a square matrix")
+      }
+    }
+    "inv" | "inverse" => {
+      arity(name, a, 1, 1)
+      match @solve.inverse(square_arg(a[0], name)) {
+        Some(m) => @solve.from_matrix(m)
+        None => raise EvalError("inv: the matrix is singular")
+      }
+    }
+    "transpose" => {
+      arity(name, a, 1, 1)
+      match a[0] {
+        List(xs) if xs.iter().all(x => !(x is List(_))) =>
+          List(xs.map(x => List([x])))
+        v => @solve.from_matrix(@solve.transpose(matrix_arg(v, name)))
+      }
+    }
+    "rref" => {
+      arity(name, a, 1, 1)
+      @solve.from_matrix(@solve.rref(matrix_arg(a[0], name)))
+    }
+    "rank" => {
+      arity(name, a, 1, 1)
+      Expr::int(@solve.rank(matrix_arg(a[0], name)))
+    }
+    "nullspace" | "kernel" => {
+      arity(name, a, 1, 1)
+      List(@solve.nullspace(matrix_arg(a[0], name)).map(v => List(v)))
+    }
+    "trace" | "tr" => {
+      arity(name, a, 1, 1)
+      @solve.trace(square_arg(a[0], name))
+    }
+    "charpoly" => {
+      arity(name, a, 1, 2)
+      let lam = if a.length() == 2 { a[1] } else { Sym("lambda") }
+      match @solve.charpoly(square_arg(a[0], name), lam) {
+        Some(p) => p
+        None => raise EvalError("charpoly expects a square matrix")
+      }
+    }
+    "eigenvals" | "eigenvalues" => {
+      arity(name, a, 1, 1)
+      match @solve.eigenvals(square_arg(a[0], name)) {
+        Some(vs) => {
+          let out : Array[Expr] = []
+          for vk in vs {
+            for _ in 0..<vk.1 {
+              out.push(vk.0)
+            }
+          }
+          List(out)
+        }
+        None => raise EvalError("eigenvals: could not find the eigenvalues")
+      }
+    }
+    "eigenvects" | "eigenvectors" => {
+      arity(name, a, 1, 1)
+      match @solve.eigenvects(square_arg(a[0], name)) {
+        Some(vs) =>
+          List(
+            vs.map(t => {
+              List([t.0, Expr::int(t.1), List(t.2.map(v => List(v)))])
+            }),
+          )
+        None => raise EvalError("eigenvects: could not find the eigenvalues")
+      }
+    }
+    "identity" | "eye" => {
+      arity(name, a, 1, 1)
+      let n = int_arg(a[0], "the size")
+      if n < 1 || n > 500 {
+        raise EvalError("identity: size must be between 1 and 500")
+      }
+      @solve.from_matrix(@solve.identity(n))
+    }
+    "zeros" | "ones" => {
+      arity(name, a, 1, 2)
+      let r = int_arg(a[0], "the number of rows")
+      let c = if a.length() == 2 { int_arg(a[1], "the number of columns") } else { r }
+      if r < 1 || c < 1 || r * c > 250000 {
+        raise EvalError("\{name}: bad size")
+      }
+      let v = if name == "zeros" { @expr.zero } else { @expr.one }
+      @solve.from_matrix(Array::makei(r, _ => Array::make(c, v)))
+    }
+    "dot" => {
+      arity(name, a, 2, 2)
+      match (a[0], a[1]) {
+        (List(u), List(v)) if u.length() == v.length() =>
+          @expr.add(Array::makei(u.length(), i => @expr.mul([u[i], v[i]])))
+        _ => raise EvalError("dot expects two vectors of the same length")
+      }
+    }
+    "cross" => {
+      arity(name, a, 2, 2)
+      match (a[0], a[1]) {
+        (List([u1, u2, u3]), List([v1, v2, v3])) =>
+          List([
+            @expr.sub(@expr.mul([u2, v3]), @expr.mul([u3, v2])),
+            @expr.sub(@expr.mul([u3, v1]), @expr.mul([u1, v3])),
+            @expr.sub(@expr.mul([u1, v2]), @expr.mul([u2, v1])),
+          ])
+        _ => raise EvalError("cross expects two 3-vectors")
+      }
+    }
+    "norm" => {
+      arity(name, a, 1, 1)
+      match a[0] {
+        List(u) =>
+          @expr.sqrt(@expr.add(u.map(x => @expr.pow(@expr.abs(x), @expr.two))))
+        v => @expr.abs(v)
+      }
+    }
+    // --- output ---------------------------------------------------------
+    "latex" | "tex" => {
+      arity(name, a, 1, 1)
+      Str(@expr.to_latex(a[0]))
+    }
+    "text" | "string" => {
+      arity(name, a, 1, 1)
+      Str(@expr.to_text(a[0]))
+    }
+    "plot" => {
+      arity(name, a, 1, 4)
+      let fs = match a[0] {
+        List(xs) => xs
+        f => [f]
+      }
+      let fs = fs.map(as_equation_zero)
+      let x = if a.length() >= 2 {
+        sym_name(a[1], "the variable of plot")
+      } else {
+        let all : Array[String] = []
+        for f in fs {
+          for s in @expr.free_symbols(f) {
+            if !all.contains(s) {
+              all.push(s)
+            }
+          }
+        }
+        if all.length() > 1 {
+          raise EvalError("plot: several symbols (\{all.join(", ")}); say which is the variable")
+        }
+        if all.length() == 1 {
+          all[0]
+        } else {
+          "x"
+        }
+      }
+      let lo = if a.length() >= 3 { a[2] } else { Expr::int(-10) }
+      let hi = if a.length() >= 4 { a[3] } else { Expr::int(10) }
+      match (@expr.to_double(@expr.evalf(lo)), @expr.to_double(@expr.evalf(hi))) {
+        (Some(l), Some(h)) if l < h => ()
+        _ => raise EvalError("plot: the range must be two numbers, low < high")
+      }
+      Fn("Plot", [List(fs), Sym(x), lo, hi])
+    }
+    "factorial" => {
+      arity(name, a, 1, 1)
+      thread(a[0], v => @expr.func("factorial", [v]))
+    }
+    "log" if a.length() == 2 =>
+      // log(x, base)
+      @expr.div(@expr.log(a[0]), @expr.log(a[1]))
+    "ln" => {
+      arity(name, a, 1, 1)
+      thread(a[0], @expr.log)
+    }
+    "sqrt" | "exp" | "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "asin"
+    | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh"
+    | "log" | "abs" | "floor" | "ceil" | "sign" | "gamma" | "erf" => {
+      arity(name, a, 1, 1)
+      thread(a[0], v => @expr.func(name, [v]))
+    }
+    "root" => {
+      arity(name, a, 2, 2)
+      @expr.pow(a[0], @expr.div(@expr.one, a[1]))
+    }
+    _ => @expr.func(name, a)
+  }
+}
+

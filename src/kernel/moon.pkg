@@ -1,0 +1,20 @@
+import {
+  "nathsou/cas/num",
+  "nathsou/cas/expr",
+  "nathsou/cas/lang",
+}
+
+options(
+  link: {
+    "js": {
+      "exports": [
+        "kernel_eval",
+        "kernel_reset",
+        "kernel_analyze",
+        "kernel_complete",
+        "kernel_preview",
+      ],
+      "format": "esm",
+    },
+  },
+)

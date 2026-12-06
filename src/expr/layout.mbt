@@ -170,6 +170,17 @@ fn lay(e : Expr, ctx : Int32) -> Box {
         ]),
         ctx > prec_add,
       )
+    Fn("Lambda", [List(ps), body]) => {
+      let items : Array[Box] = []
+      for i, a in ps {
+        if i > 0 {
+          items.push(Op(","))
+        }
+        items.push(lay(a, 0))
+      }
+      let head = if ps.length() == 1 { items[0] } else { Paren(Row(items)) }
+      pbox(Row([head, Op("↦"), lay(body, 0)]), ctx > 0)
+    }
     Fn(name, args) => {
       let items : Array[Box] = []
       for i, a in args {
@@ -346,6 +357,7 @@ fn latex_box(b : Box, sb : StringBuilder) -> Unit {
           "≥" => " \\ge "
           "≠" => " \\ne "
           "→" => " \\to "
+          "↦" => " \\mapsto "
           "∫" => "\\int "
           "∑" => "\\sum "
           "⌊" => "\\left\\lfloor "
