@@ -29,7 +29,10 @@ function fmtValue(v) {
 /** Robust y-range: ignores spikes near poles. */
 function autoRange(series) {
   const vals = [];
-  for (const s of series) for (const y of s.ys) if (y !== null && isFinite(y)) vals.push(y);
+  for (const s of series) {
+    if (s.points) { for (const [, y] of s.points) if (y !== null && isFinite(y)) vals.push(y); }
+    else for (const y of s.ys) if (y !== null && isFinite(y)) vals.push(y);
+  }
   if (vals.length === 0) return [-1, 1];
   vals.sort((a, b) => a - b);
   const q = (p) => vals[Math.min(vals.length - 1, Math.max(0, Math.floor(p * (vals.length - 1))))];
@@ -67,6 +70,7 @@ export class Plot {
       item.innerHTML = `<i style="background:${PALETTE[i % PALETTE.length]}"></i>${s.mathml}`;
       this.legend.appendChild(item);
     });
+    if (data.series.length === 1 && data.series[0].points) this.legend.replaceChildren();
     const hint = document.createElement('span');
     hint.className = 'plot-hint';
     hint.textContent = 'drag to pan · scroll to zoom · double-click to reset';
@@ -125,6 +129,7 @@ export class Plot {
 
   scheduleResample() {
     clearTimeout(this.timer);
+    if (this.data.series.some((s) => s.points)) return;
     this.timer = setTimeout(async () => {
       const { x0, x1 } = this.view;
       if (x0 >= this.data.x0 && x1 <= this.data.x1 && (x1 - x0) > 0.6 * (this.data.x1 - this.data.x0)) return;
@@ -186,10 +191,21 @@ export class Plot {
     }
 
     // Curves.
-    const d = this.data, n = d.series.length ? d.series[0].ys.length - 1 : 0;
+    const d = this.data;
+    const curves = d.series.filter((s) => !s.points);
+    const n = curves.length ? curves[0].ys.length - 1 : 0;
     const span = y1 - y0;
     g.lineWidth = 2; g.lineJoin = 'round';
     d.series.forEach((s, i) => {
+      if (s.points) {
+        g.fillStyle = PALETTE[i % PALETTE.length];
+        const r = s.points.length > 400 ? 1.6 : 3;
+        for (const [px, py] of s.points) {
+          if (px === null || py === null) continue;
+          g.beginPath(); g.arc(X(px), Y(py), r, 0, 2 * Math.PI); g.fill();
+        }
+        return;
+      }
       g.strokeStyle = PALETTE[i % PALETTE.length];
       g.beginPath();
       let pen = false, prev = null;
@@ -208,14 +224,23 @@ export class Plot {
     });
 
     // Hover readout.
-    if (this.hover && n > 0) {
+    if (this.hover && n === 0 && d.series.some((s) => s.points)) {
+      // Nearest point under the cursor.
+      let best = null, bd = 144;
+      for (const s of d.series) for (const [px, py] of s.points || []) {
+        const dd = (X(px) - this.hover.px) ** 2 + (Y(py) - this.hover.py) ** 2;
+        if (dd < bd) { bd = dd; best = [px, py]; }
+      }
+      this.readout.innerHTML = best ? `(${fmtValue(best[0])}, ${fmtValue(best[1])})` : '';
+      this.readout.style.visibility = best ? 'visible' : 'hidden';
+    } else if (this.hover && n > 0) {
       const xv = x0 + (this.hover.px / W) * (x1 - x0);
       const k = Math.round(((xv - d.x0) / (d.x1 - d.x0)) * n);
       g.strokeStyle = muted; g.setLineDash([3, 3]); g.lineWidth = 1;
       g.beginPath(); g.moveTo(this.hover.px + 0.5, 0); g.lineTo(this.hover.px + 0.5, H); g.stroke();
       g.setLineDash([]);
       const parts = [`${d.var} = ${fmtValue(xv)}`];
-      d.series.forEach((s, i) => {
+      curves.forEach((s, i) => {
         const y = k >= 0 && k <= n ? s.ys[k] : null;
         parts.push(`<span style="color:${PALETTE[i % PALETTE.length]}">●</span> ${fmtValue(y)}`);
         if (y !== null && isFinite(y) && y >= y0 && y <= y1) {
@@ -242,6 +267,15 @@ export function asciiPlot(data, width = 64, height = 18) {
   const zc = Math.round(((0 - data.x0) / (data.x1 - data.x0)) * (width - 1));
   if (zc >= 0 && zc < width) for (const r of rows) r[zc] = r[zc] === '-' ? '+' : '|';
   data.series.forEach((s, i) => {
+    if (s.points) {
+      for (const [x, y] of s.points) {
+        if (y === null || y < y0 || y > y1) continue;
+        const c = Math.round(((x - data.x0) / (data.x1 - data.x0)) * (width - 1));
+        const r = Math.round(((y1 - y) / (y1 - y0)) * (height - 1));
+        if (c >= 0 && c < width) rows[r][c] = marks[i % marks.length];
+      }
+      return;
+    }
     const n = s.ys.length - 1;
     for (let c = 0; c < width; c++) {
       const y = s.ys[Math.round((c / (width - 1)) * n)];

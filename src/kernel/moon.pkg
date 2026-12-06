@@ -1,4 +1,5 @@
 import {
+  "moonbitlang/core/double",
   "nathsou/cas/num",
   "nathsou/cas/expr",
   "nathsou/cas/lang",

@@ -81,6 +81,39 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
         Some({ "kind": "plot", "line": line, "plot": p })
       }
     }
+    Value(Fn("ListPlot", [List(pts)])) => {
+      if stmt.silent {
+        return None
+      }
+      let xs : Array[Double] = []
+      let coords : Array[Json] = []
+      for pt in pts {
+        guard pt is List([x, y]) else { continue }
+        let xv = @expr.to_double(@expr.evalf(x)).unwrap_or(@double.not_a_number)
+        let yv = @expr.to_double(@expr.evalf(y)).unwrap_or(@double.not_a_number)
+        xs.push(xv)
+        coords.push(Json::array([num(xv), num(yv)]))
+      }
+      let mut lo = xs[0]
+      let mut hi = xs[0]
+      for v in xs {
+        lo = Double::min(lo, v)
+        hi = Double::max(hi, v)
+      }
+      let pad = if hi > lo { (hi - lo) * 0.04 } else { 1.0 }
+      Some({
+        "kind": "plot",
+        "line": line,
+        "plot": {
+          "var": str("x"),
+          "x0": num(lo - pad),
+          "x1": num(hi + pad),
+          "series": Json::array([
+            { "label": str("points"), "mathml": str(""), "points": Json::array(coords) },
+          ]),
+        },
+      })
+    }
     _ if stmt.silent => None
     Value(Str(s)) => Some({ "kind": "string", "line": line, "text": str(s) })
     Value(Fn("Cleared", names)) =>

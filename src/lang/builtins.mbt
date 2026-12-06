@@ -1128,7 +1128,11 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       arity(name, a, 2, 2)
       @expr.pow(a[0], @expr.div(@expr.one, a[1]))
     }
-    _ => @expr.func(name, a)
+    _ =>
+      match nt_builtin(name, a) {
+        Some(v) => v
+        None => @expr.func(name, a)
+      }
   }
 }
 

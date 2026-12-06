@@ -8,13 +8,31 @@ import {
 // Values
 pub fn addmod(Int32, Int32, Int32) -> Int32
 
+pub fn crt(Array[Integer], Array[Integer]) -> (Integer, Integer)?
+
+pub fn fibonacci(Int32) -> Integer
+
 pub fn invmod(Int32, Int32) -> Int32
+
+pub fn lucas(Int32) -> Integer
 
 pub fn modular_primes() -> Array[Int32]
 
 pub fn mulmod(Int32, Int32, Int32) -> Int32
 
+pub fn nth_prime(Double) -> Double
+
 pub fn powmod(Int32, Int32, Int32) -> Int32
+
+pub fn prime_pi(Double) -> Double
+
+pub fn primes_between(Double, Double) -> Array[Double]
+
+pub fn primorial(Int32) -> Integer
+
+pub fn sieve(Int32) -> FixedArray[Bool]
+
+pub let sieve_limit : Int32
 
 pub fn small_prime_list() -> Array[Int32]
 
@@ -32,8 +50,13 @@ pub fn Integer::abs(Self) -> Self
 pub fn Integer::add(Self, Self) -> Self
 pub fn Integer::binomial(Self, Self) -> Self
 pub fn Integer::bit_length(Self) -> Int32
+pub fn Integer::carmichael(Self) -> Self
 pub fn Integer::compare(Self, Self) -> Int32
+pub fn Integer::digits(Self, Int32) -> Array[Int32]
+pub fn Integer::discrete_log(Self, Self, Self) -> Self? raise
 pub fn Integer::divides(Self, Self) -> Bool
+pub fn Integer::divisor_sigma(Self, Int32) -> Self
+pub fn Integer::divisors(Self) -> Array[Self]
 pub fn Integer::divmod(Self, Self) -> (Self, Self)
 pub fn Integer::exact_div(Self, Self) -> Self
 pub fn Integer::exact_root(Self, Int32) -> Self?
@@ -54,23 +77,31 @@ pub fn Integer::is_prime(Self) -> Bool
 pub fn Integer::is_small(Self) -> Bool
 pub fn Integer::is_zero(Self) -> Bool
 pub fn Integer::isqrt(Self) -> Self
+pub fn Integer::jacobi(Self, Self) -> Int32?
 pub fn Integer::lcm(Self, Self) -> Self
+pub fn Integer::mobius(Self) -> Int32
 pub fn Integer::mod_small(Self, Int32) -> Int32
+pub fn Integer::modinv(Self, Self) -> Self?
 pub fn Integer::mul(Self, Self) -> Self
+pub fn Integer::mult_order(Self, Self) -> Self?
 pub fn Integer::neg(Self) -> Self
 pub fn Integer::next_prime(Self) -> Self
 pub fn Integer::one() -> Self
 pub fn Integer::parse(String) -> Self?
 pub fn Integer::pow(Self, Int32) -> Self
 pub fn Integer::powmod(Self, Self, Self) -> Self
+pub fn Integer::prev_prime(Self) -> Self?
+pub fn Integer::primitive_root(Self) -> Self?
 pub fn Integer::shl(Self, Int32) -> Self
 pub fn Integer::sign(Self) -> Int32
+pub fn Integer::sqrt_mod_prime(Self, Self) -> Array[Self]
 pub fn Integer::sub(Self, Self) -> Self
 pub fn Integer::tdivrem(Self, Self) -> (Self, Self)
 pub fn Integer::to_big(Self) -> @bigint.BigInt
 pub fn Integer::to_double(Self) -> Double
 pub fn Integer::to_int(Self) -> Int32?
 pub fn Integer::to_string(Self) -> String
+pub fn Integer::totient(Self) -> Self
 pub fn Integer::xgcd(Self, Self) -> (Self, Self, Self)
 pub fn Integer::zero() -> Self
 pub impl Add for Integer
