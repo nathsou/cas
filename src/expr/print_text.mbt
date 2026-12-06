@@ -58,6 +58,12 @@ pub fn display_terms(ts : Array[Expr]) -> Array[Expr] {
     }
     cmp(a, b)
   })
+  // `1 - sqrt(2)` reads better than `-sqrt(2) + 1`.
+  if out.length() == 2 &&
+    out[0].is_negative_term() &&
+    (out[1] is (Num(_) | Float(_)) && !out[1].is_negative_term()) {
+    return [out[1], out[0]]
+  }
   out
 }
 
@@ -193,7 +199,7 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       } else {
         "(" + ps.map(a => text_prec(a, 0)).join(", ") + ")"
       }
-      paren_if(head + " -> " + text_prec(body, 0), ctx > 0)
+      paren_if(head + " -> " + text_prec(body, 0), ctx > prec_rel + 1)
     }
     Fn(name, args) =>
       name + "(" + args.map(a => text_prec(a, 0)).join(", ") + ")"

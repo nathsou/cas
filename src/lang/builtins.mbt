@@ -1096,8 +1096,24 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       thread(a[0], v => @expr.func("factorial", [v]))
     }
     "log" if a.length() == 2 =>
-      // log(x, base)
-      @expr.div(@expr.log(a[0]), @expr.log(a[1]))
+      // log(x, base); exact when x is a power of the base.
+      match (a[0].as_rational(), integer_of(a[1])) {
+        (Some(x), Some(b)) if !x.is_zero() && !x.is_neg() && b.compare(@num.Integer::one()) > 0 => {
+          let inv = x.num().is_one()
+          let mut v = if inv { x.den() } else { x.num() }
+          let mut k = 0
+          while !v.is_one() && b.divides(v) {
+            v = v.exact_div(b)
+            k += 1
+          }
+          if v.is_one() && (inv || x.den().is_one()) {
+            Expr::int(if inv { -k } else { k })
+          } else {
+            @expr.div(@expr.log(a[0]), @expr.log(a[1]))
+          }
+        }
+        _ => @expr.div(@expr.log(a[0]), @expr.log(a[1]))
+      }
     "ln" => {
       arity(name, a, 1, 1)
       thread(a[0], @expr.log)

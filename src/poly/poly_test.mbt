@@ -113,7 +113,8 @@ test "coeffs and division" {
   inspect(
     @poly.resultant_expr(@expr.pow(x, n(2)) - y, x - n(1), x),
     content=(
-      #|Some(-y + 1)
+      #|Some(1 - y)
+
     ),
   )
 }
