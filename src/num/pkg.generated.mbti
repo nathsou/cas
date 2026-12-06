@@ -1,0 +1,64 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/num"
+
+import {
+  "moonbitlang/core/bigint",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, Hash)
+pub(all) enum Integer {
+  Small(Int32)
+  Big(@bigint.BigInt)
+}
+pub fn Integer::abs(Self) -> Self
+pub fn Integer::add(Self, Self) -> Self
+pub fn Integer::bit_length(Self) -> Int32
+pub fn Integer::compare(Self, Self) -> Int32
+pub fn Integer::divides(Self, Self) -> Bool
+pub fn Integer::divmod(Self, Self) -> (Self, Self)
+pub fn Integer::exact_div(Self, Self) -> Self
+pub fn Integer::exact_root(Self, Int32) -> Self?
+pub fn Integer::fdiv(Self, Self) -> Self
+pub fn Integer::fmod(Self, Self) -> Self
+pub fn Integer::from_big(@bigint.BigInt) -> Self
+pub fn Integer::from_int(Int32) -> Self
+pub fn Integer::from_int64(Int64) -> Self
+pub fn Integer::gcd(Self, Self) -> Self
+pub fn Integer::iroot(Self, Int32) -> Self
+pub fn Integer::is_even(Self) -> Bool
+pub fn Integer::is_neg(Self) -> Bool
+pub fn Integer::is_one(Self) -> Bool
+pub fn Integer::is_small(Self) -> Bool
+pub fn Integer::is_zero(Self) -> Bool
+pub fn Integer::isqrt(Self) -> Self
+pub fn Integer::lcm(Self, Self) -> Self
+pub fn Integer::mul(Self, Self) -> Self
+pub fn Integer::neg(Self) -> Self
+pub fn Integer::one() -> Self
+pub fn Integer::parse(String) -> Self?
+pub fn Integer::pow(Self, Int32) -> Self
+pub fn Integer::shl(Self, Int32) -> Self
+pub fn Integer::sign(Self) -> Int32
+pub fn Integer::sub(Self, Self) -> Self
+pub fn Integer::tdivrem(Self, Self) -> (Self, Self)
+pub fn Integer::to_big(Self) -> @bigint.BigInt
+pub fn Integer::to_double(Self) -> Double
+pub fn Integer::to_int(Self) -> Int32?
+pub fn Integer::to_string(Self) -> String
+pub fn Integer::xgcd(Self, Self) -> (Self, Self, Self)
+pub fn Integer::zero() -> Self
+pub impl Add for Integer
+pub impl Compare for Integer
+pub impl Mul for Integer
+pub impl Neg for Integer
+pub impl Show for Integer
+pub impl Sub for Integer
+
+// Type aliases
+
+// Traits
