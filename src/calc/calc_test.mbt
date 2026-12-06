@@ -197,3 +197,257 @@ test "simplify" {
     ),
   )
 }
+
+///|
+fn integ_check(f : @expr.Expr) -> String {
+  let r = @calc.integrate(f, "x")
+  // Verify by differentiation.
+  let d = @calc.simplify(@calc.diff(r, "x") - f)
+  let ok = if d.is_zero() { "ok" } else { "CHECK: " + @expr.to_text(d) }
+  @expr.to_text(r) + "  [" + ok + "]"
+}
+
+///|
+test "integrate" {
+  inspect(
+    integ_check(@expr.pow(x, n(3))),
+    content=(
+      #|x^4/4  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(n(1), x)),
+    content=(
+      #|log(x)  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.sin(n(2) * x)),
+    content=(
+      #|-cos(2*x)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(x * @expr.exp(x)),
+    content=(
+      #|x*exp(x) - exp(x)  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.pow(@expr.sin(x), n(2))),
+    content=(
+      #|x/2 - sin(2*x)/4  [ok]
+    ),
+  )
+  inspect(
+    integ_check(x * @expr.sin(x)),
+    content=(
+      #|-x*cos(x) + sin(x)  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.exp(x) * @expr.sin(x)),
+    content=(
+      #|-cos(x)*exp(x)/2 + exp(x)*sin(x)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.log(x)),
+    content=(
+      #|x*log(x) - x  [ok]
+    ),
+  )
+  inspect(
+    integ_check(x * @expr.log(x)),
+    content=(
+      #|x^2*log(x)/2 - x^2/4  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(n(1), @expr.pow(x, n(2)) + n(1))),
+    content=(
+      #|atan(x)  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(n(1), @expr.pow(x, n(2)) - n(1))),
+    content=(
+      #|log(x - 1)/2 - log(x + 1)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(x, @expr.pow(x, n(2)) + n(1))),
+    content=(
+      #|log(x^2 + 1)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(n(1), @expr.pow(@expr.pow(x, n(2)) + n(1), n(2)))),
+    content=(
+      #|atan(x)/2 + x/(2*(x^2 + 1))  [ok]
+    ),
+  )
+  inspect(
+    integ_check(x * @expr.sin(@expr.pow(x, n(2)))),
+    content=(
+      #|-cos(x^2)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(@expr.log(x), x)),
+    content=(
+      #|log(x)^2/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(n(1), @expr.sqrt(n(1) - @expr.pow(x, n(2))))),
+    content=(
+      #|asin(x)  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.tan(x)),
+    content=(
+      #|-log(cos(x))  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.exp(@expr.neg(@expr.pow(x, n(2))))),
+    content=(
+      #|sqrt(pi)*erf(x)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.func("atan", [x])),
+    content=(
+      #|x*atan(x) - log(x^2 + 1)/2  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.mul([@expr.pow(@expr.sin(x), n(3)), @expr.cos(x)])),
+    content=(
+      #|sin(x)^4/4  [ok]
+    ),
+  )
+  inspect(
+    integ_check(
+      @expr.div(
+        @expr.pow(x, n(3)) + n(1),
+        @expr.mul([x, @expr.pow(x - n(1), n(2))]),
+      ),
+    ),
+    content=(
+      #|x + log(x) + log(x - 1) - 2/(x - 1)  [ok]
+    ),
+  )
+  inspect(
+    integ_check(@expr.div(@expr.exp(x), n(1) + @expr.exp(x))),
+    content=(
+      #|log(exp(x) + 1)  [ok]
+    ),
+  )
+  inspect(
+    @calc.integrate_definite(@expr.sin(x), "x", @expr.zero, @expr.pi),
+    content=(
+      #|2
+    ),
+  )
+  inspect(
+    @calc.integrate_definite(
+      @expr.exp(@expr.neg(x)),
+      "x",
+      @expr.zero,
+      @expr.infinity,
+    ),
+    content=(
+      #|1
+    ),
+  )
+  inspect(
+    @calc.integrate_definite(
+      @expr.exp(@expr.neg(@expr.pow(x, n(2)))),
+      "x",
+      @expr.neg_infinity,
+      @expr.infinity,
+    ),
+    content=(
+      #|sqrt(pi)
+    ),
+  )
+}
+
+///|
+test "sums" {
+  let k = @expr.Sym("k")
+  let nn = @expr.Sym("n")
+  inspect(
+    @calc.summation(k, "k", n(1), nn),
+    content=(
+      #|n*(n + 1)/2
+    ),
+  )
+  inspect(
+    @calc.summation(@expr.pow(k, n(2)), "k", n(1), nn),
+    content=(
+      #|n*(n + 1)*(2*n + 1)/6
+    ),
+  )
+  inspect(
+    @calc.summation(@expr.pow(n(2), k), "k", n(0), nn),
+    content=(
+      #|2^(n + 1) - 1
+    ),
+  )
+  inspect(
+    @calc.summation(@expr.pow(k, n(-2)), "k", n(1), @expr.infinity),
+    content=(
+      #|pi^2/6
+    ),
+  )
+  inspect(
+    @calc.summation(
+      @expr.pow(@expr.Expr::rat(1, 2), k),
+      "k",
+      n(0),
+      @expr.infinity,
+    ),
+    content=(
+      #|2
+    ),
+  )
+  inspect(
+    @calc.summation(@expr.pow(k, n(3)), "k", n(1), n(10)),
+    content=(
+      #|3025
+    ),
+  )
+  inspect(
+    @expr.format_double(
+      @calc.nintegrate(
+        @expr.exp(@expr.neg(@expr.pow(x, n(2)))),
+        "x",
+        @expr.neg_infinity,
+        @expr.infinity,
+      ),
+      digits=12,
+    ),
+    content=(
+      #|1.77245385091
+    ),
+  )
+  inspect(
+    @expr.format_double(
+      @calc.nintegrate(@expr.div(n(1), @expr.sqrt(x)), "x", n(0), n(1)),
+      digits=12,
+    ),
+    content=(
+      #|2.0
+    ),
+  )
+  inspect(
+    integ_check(@expr.mul([@expr.pow(@expr.sin(x), n(3)), @expr.cos(x)])),
+    content=(
+      #|sin(x)^4/4  [ok]
+    ),
+  )
+}

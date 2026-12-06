@@ -16,15 +16,23 @@ pub fn expand_log(@expr.Expr) -> @expr.Expr
 
 pub fn expand_trig(@expr.Expr) -> @expr.Expr
 
+pub fn integrate(@expr.Expr, String) -> @expr.Expr
+
+pub fn integrate_definite(@expr.Expr, String, @expr.Expr, @expr.Expr) -> @expr.Expr
+
 pub fn limit(@expr.Expr, String, @expr.Expr, dir? : String) -> @expr.Expr
 
 pub fn logcombine(@expr.Expr) -> @expr.Expr
+
+pub fn nintegrate(@expr.Expr, String, @expr.Expr, @expr.Expr) -> Double
 
 pub fn powsimp(@expr.Expr) -> @expr.Expr
 
 pub fn series(@expr.Expr, String, @expr.Expr, Int32) -> @expr.Expr
 
 pub fn simplify(@expr.Expr) -> @expr.Expr
+
+pub fn summation(@expr.Expr, String, @expr.Expr, @expr.Expr) -> @expr.Expr
 
 pub fn trig_to_exp(@expr.Expr) -> @expr.Expr
 
