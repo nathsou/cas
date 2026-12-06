@@ -360,6 +360,10 @@ fn solutions_list(xs : Array[Expr]) -> Expr {
 
 ///|
 fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr raise EvalError {
+  match self.la_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
   match name {
     // --- algebra -------------------------------------------------------
     "expand" => {
@@ -1011,14 +1015,6 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
             @expr.sub(@expr.mul([u1, v2]), @expr.mul([u2, v1])),
           ])
         _ => raise EvalError("cross expects two 3-vectors")
-      }
-    }
-    "norm" => {
-      arity(name, a, 1, 1)
-      match a[0] {
-        List(u) =>
-          @expr.sqrt(@expr.add(u.map(x => @expr.pow(@expr.abs(x), @expr.two))))
-        v => @expr.abs(v)
       }
     }
     // --- output ---------------------------------------------------------

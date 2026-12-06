@@ -437,8 +437,13 @@ fn Parser::parse_postfix(self : Parser) -> Ast raise LangError {
     } else if self.is_op("[") {
       self.advance() |> ignore
       let idx = self.parse_expr()
-      self.expect("]")
       e = AIndex(e, idx)
+      // m[i, j] is m[i][j]
+      while self.is_op(",") {
+        self.advance() |> ignore
+        e = AIndex(e, self.parse_expr())
+      }
+      self.expect("]")
     } else {
       break
     }

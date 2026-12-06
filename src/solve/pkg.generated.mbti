@@ -6,13 +6,25 @@ import {
 }
 
 // Values
+pub fn adjugate(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
 pub fn as_matrix(@expr.Expr) -> Array[Array[@expr.Expr]]?
 
 pub fn charpoly(Array[Array[@expr.Expr]], @expr.Expr) -> @expr.Expr?
 
+pub fn cholesky(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
+pub fn cofactor(Array[Array[@expr.Expr]], Int32, Int32) -> @expr.Expr?
+
+pub fn columns(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
+pub fn columnspace(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
 pub fn contour_integral(@expr.Expr, String, Disc) -> Result[@expr.Expr, String]
 
 pub fn det(Array[Array[@expr.Expr]]) -> @expr.Expr?
+
+pub fn diagonalize(Array[Array[@expr.Expr]]) -> (Array[Array[@expr.Expr]], Array[Array[@expr.Expr]])?
 
 pub fn eigenvals(Array[Array[@expr.Expr]]) -> Array[(@expr.Expr, Int32)]?
 
@@ -20,9 +32,21 @@ pub fn eigenvects(Array[Array[@expr.Expr]]) -> Array[(@expr.Expr, Int32, Array[A
 
 pub fn from_matrix(Array[Array[@expr.Expr]]) -> @expr.Expr
 
+pub fn gram_schmidt(Array[Array[@expr.Expr]], Bool) -> Array[Array[@expr.Expr]]
+
 pub fn identity(Int32) -> Array[Array[@expr.Expr]]
 
 pub fn inverse(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
+pub fn jordan_form(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
+pub fn jordan_structure(Array[Array[@expr.Expr]]) -> Array[(@expr.Expr, Array[Int32])]?
+
+pub fn kron(Array[Array[@expr.Expr]], Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
+pub fn linsolve(Array[Array[@expr.Expr]], Array[@expr.Expr], (Int32) -> @expr.Expr) -> Array[@expr.Expr]?
+
+pub fn lu(Array[Array[@expr.Expr]]) -> (Array[Array[@expr.Expr]], Array[Array[@expr.Expr]], Array[Array[@expr.Expr]])
 
 pub fn mat_add(Array[Array[@expr.Expr]], Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
 
@@ -30,27 +54,45 @@ pub fn mat_mul(Array[Array[@expr.Expr]], Array[Array[@expr.Expr]]) -> Array[Arra
 
 pub fn mat_scale(Array[Array[@expr.Expr]], @expr.Expr) -> Array[Array[@expr.Expr]]
 
+pub fn matrix_function(Array[Array[@expr.Expr]], @expr.Expr, String) -> Array[Array[@expr.Expr]]?
+
+pub fn minor(Array[Array[@expr.Expr]], Int32, Int32) -> @expr.Expr?
+
+pub fn minpoly(Array[Array[@expr.Expr]], @expr.Expr) -> @expr.Expr?
+
 pub fn nsolve(@expr.Expr, String, Double) -> Double?
 
 pub fn nullspace(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
 
+pub fn numeric_eigenvals(Array[Array[@expr.Expr]]) -> Array[@expr.Expr]?
+
 pub fn numeric_roots(Array[@expr.Expr]) -> Array[@expr.Expr]?
 
+pub fn pinv(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]?
+
 pub fn poles(@expr.Expr, String, Disc?) -> Result[Array[(@expr.Expr, Int32)], String]
+
+pub fn qr(Array[Array[@expr.Expr]]) -> (Array[Array[@expr.Expr]], Array[Array[@expr.Expr]])?
 
 pub fn rank(Array[Array[@expr.Expr]]) -> Int32
 
 pub fn residues(@expr.Expr, String, Disc?) -> Result[Array[(@expr.Expr, @expr.Expr)], String]
 
+pub fn rowspace(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
+
 pub fn rref(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
 
 pub fn rref_rows(Array[Array[@expr.Expr]], Int32) -> (Array[Array[@expr.Expr]], Array[Int32])
+
+pub fn singular_values(Array[Array[@expr.Expr]]) -> Array[@expr.Expr]?
 
 pub fn solve(@expr.Expr, String) -> Array[@expr.Expr]?
 
 pub fn solve_system(Array[@expr.Expr], Array[String]) -> Array[Array[@expr.Expr]]?
 
 pub fn sort_solutions(Array[@expr.Expr]) -> Array[@expr.Expr]
+
+pub fn submatrix_without(Array[Array[@expr.Expr]], Int32, Int32) -> Array[Array[@expr.Expr]]
 
 pub fn to_zero_form(@expr.Expr) -> @expr.Expr
 

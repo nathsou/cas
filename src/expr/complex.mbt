@@ -1,10 +1,11 @@
 // Floating-point complex evaluation of expressions.
 
 ///|
+#derive(Eq)
 pub(all) struct Cpx {
   re : Double
   im : Double
-} derive(Eq)
+}
 
 ///|
 fn cx(re : Double, im : Double) -> Cpx {
