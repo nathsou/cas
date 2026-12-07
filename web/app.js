@@ -238,10 +238,12 @@ function buildCell(cell) {
   ta.addEventListener('focus', () => { state.focused = cell; cell.el.classList.add('focused'); });
   ta.addEventListener('blur', () => {
     cell.el.classList.remove('focused');
-    setTimeout(closeCompletion, 150);
+    // Late enough for a click on a suggestion to land; only this cell's list.
+    setTimeout(() => { if (completion?.cell === cell && document.activeElement !== ta) closeCompletion(); }, 150);
     hideSignature();
     if (cell.type === 'text' && cell.src.trim()) { cell.editing = false; renderCell(cell); }
   });
+  attachEditorNavigation(cell);
   hl.innerHTML = highlight(cell.src);
   renderCell(cell);
 }
@@ -513,10 +515,15 @@ function onKey(e, cell) {
   if (e.key === 'F1') {
     // Documentation of the name under the caret, or of the enclosing call.
     e.preventDefault();
-    const v = ta.value, p = ta.selectionStart;
-    const word = (v.slice(0, p).match(/[A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*$/)?.[0] ?? '') + (v.slice(p).match(/^[\wͰ-Ͽ]*/)?.[0] ?? '');
-    const name = docFor.has(word) ? word : enclosingCall(v, p)?.name;
+    const word = wordAtCaret(ta);
+    const name = docFor.has(word) ? word : enclosingCall(ta.value, ta.selectionStart)?.name;
     showHelp(name && docFor.has(name) ? docFor.get(name).name : word);
+    return;
+  }
+  if (e.key === 'F12' && cell.type === 'code') {
+    e.preventDefault();
+    const word = wordAtCaret(ta);
+    if (word) goToDefinition(word, cell);
     return;
   }
   if (e.key === ' ' && e.ctrlKey) {
@@ -567,18 +574,33 @@ function wordBefore(ta) {
   return m ? m[0] : '';
 }
 
+// Top-level definitions in the notebook's code cells, in notebook order:
+// `f(x) = ...`, `f(x) := ...`, `x = ...`, and lambdas `g = (a, b) -> ...`.
+const DEF_RE = /^([ \t]*)([A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*)[ \t]*(?:\(([^()]*)\))?[ \t]*:?=(?!=)[ \t]*(.*)$/gm;
+
+function definitionSites() {
+  const out = [];
+  for (const cell of state.cells) {
+    if (cell.type !== 'code') continue;
+    for (const m of cell.src.matchAll(DEF_RE)) {
+      const name = m[2];
+      let params = m[3] != null ? m[3].split(',').map((p) => p.trim()).filter(Boolean) : null;
+      const lambda = params == null && m[4].match(/^(?:\(([^()]*)\)|([A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*))\s*->/);
+      if (lambda) params = (lambda[1] ?? lambda[2]).split(',').map((p) => p.trim()).filter(Boolean);
+      out.push({ name, params, cell, index: m.index + m[1].length, line: m[0].trim() });
+    }
+  }
+  return out;
+}
+
 // Names defined in the notebook: functions with their parameters, variables.
+// The last definition wins, as when the notebook runs top to bottom.
 function userDefinitions() {
   const out = new Map();
-  for (const c of state.cells) {
-    if (c.type !== 'code') continue;
-    for (const m of c.src.matchAll(/^[ \t]*([A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*)[ \t]*(?:\(([^()]*)\))?[ \t]*:?=(?!=)/gm)) {
-      const name = m[1];
-      const params = m[2] != null ? m[2].split(',').map((p) => p.trim()).filter(Boolean) : null;
-      out.set(name, params
-        ? { name, sig: `${name}(${params.join(', ')})`, params, desc: 'Defined in this notebook.', user: true, fn: true }
-        : { name, sig: name, params: [], desc: 'Variable defined in this notebook.', user: true, fn: false });
-    }
+  for (const { name, params, line } of definitionSites()) {
+    out.set(name, params
+      ? { name, sig: `${name}(${params.join(', ')})`, params, desc: 'Defined in this notebook.', source: line, user: true, fn: true }
+      : { name, sig: name, params: [], desc: 'Variable defined in this notebook.', source: line, user: true, fn: false });
   }
   return out;
 }
@@ -732,6 +754,151 @@ function hideSignature() {
 }
 
 // ---------------------------------------------------------------------------
+// Hover documentation and go to definition
+
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
+const modHeld = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
+let hover = null; // { cell, name, span, timer, el }
+let lastPointer = null; // { cell, x, y }
+
+// The identifier under a point of a cell's editor, from the highlighted overlay.
+function tokenAt(cell, x, y) {
+  for (const span of cell.hl.querySelectorAll('.tk-builtin, .tk-fn, .tk-ident, .tk-const')) {
+    for (const r of span.getClientRects()) {
+      if (x >= r.left - 1 && x <= r.right + 1 && y >= r.top && y <= r.bottom) return { name: span.textContent, span, rect: r };
+    }
+  }
+  return null;
+}
+
+// What a name refers to: definitions in the notebook (the one in effect for
+// `from` first), or a builtin's documentation.
+function resolveName(name, from) {
+  const sites = definitionSites().filter((d) => d.name === name);
+  if (sites.length) {
+    const at = indexOf(from);
+    const before = sites.filter((d) => indexOf(d.cell) <= at);
+    return { kind: 'user', site: before.length ? before[before.length - 1] : sites[0], sites, builtin: docFor.get(name) };
+  }
+  const doc = docFor.get(name);
+  return doc ? { kind: 'builtin', doc } : null;
+}
+
+function whereText(site, from) {
+  const d = indexOf(site.cell) - indexOf(from);
+  const line = site.cell.src.slice(0, site.index).split('\n').length;
+  const lines = site.cell.src.split('\n').length > 1 ? `, line ${line}` : '';
+  if (d === 0) return `Defined in this cell${lines}`;
+  return `Defined ${Math.abs(d)} cell${Math.abs(d) > 1 ? 's' : ''} ${d < 0 ? 'above' : 'below'}${lines}`;
+}
+
+function showHover(cell, tok) {
+  const res = resolveName(tok.name, cell);
+  if (!res) return;
+  const kids = [];
+  if (res.kind === 'user') {
+    const s = res.site;
+    kids.push(h('code', { class: 'src' }, s.line.length > 160 ? s.line.slice(0, 157) + '…' : s.line));
+    const more = res.sites.length > 1 ? ` · ${res.sites.length} definitions` : '';
+    kids.push(h('div', { class: 'muted' }, whereText(s, cell) + more));
+    if (res.builtin) kids.push(h('div', { class: 'muted' }, `Hides the builtin ${res.builtin.sig}`));
+    kids.push(h('div', { class: 'hint' }, `${MOD_KEY}-click to go to the definition`));
+  } else {
+    const d = res.doc;
+    kids.push(...docDetail(d));
+    if (tok.name !== d.name) kids.splice(1, 0, h('div', { class: 'muted' }, `${tok.name} is another name for ${d.name}`));
+    kids.push(h('div', { class: 'hint' }, `${MOD_KEY}-click or F1 to open it in Help`));
+  }
+  hideHover();
+  const el = h('div', { class: 'hovertip', role: 'tooltip' }, kids);
+  document.body.append(el);
+  const r = tok.rect;
+  const below = r.bottom + 6 + el.offsetHeight < innerHeight;
+  el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8)) + window.scrollX}px`;
+  el.style.top = `${(below ? r.bottom + 6 : r.top - el.offsetHeight - 6) + window.scrollY}px`;
+  hover = { cell, name: tok.name, el };
+}
+
+function hideHover() {
+  if (hover?.timer) clearTimeout(hover.timer);
+  hover?.el?.remove();
+  hover = null;
+}
+
+// Underlines the name under the pointer while the modifier key is down.
+function updateLink(e) {
+  for (const s of document.querySelectorAll('.hl .tk-link')) s.classList.remove('tk-link');
+  if (!lastPointer) return;
+  const { cell, x, y } = lastPointer;
+  const tok = modHeld(e) && tokenAt(cell, x, y);
+  const ok = tok && resolveName(tok.name, cell);
+  if (ok) tok.span.classList.add('tk-link');
+  cell.ta.style.cursor = ok ? 'pointer' : '';
+}
+
+function onEditorPointer(e, cell) {
+  if (cell.type !== 'code') return;
+  lastPointer = { cell, x: e.clientX, y: e.clientY };
+  updateLink(e);
+  if (e.buttons) { hideHover(); return; } // selecting text
+  const tok = tokenAt(cell, e.clientX, e.clientY);
+  if (hover && tok && hover.cell === cell && hover.name === tok.name) return;
+  hideHover();
+  if (!tok) return;
+  hover = {
+    cell, name: tok.name,
+    // Look again when the delay ends: output arriving above can move the text.
+    timer: setTimeout(() => {
+      const now = lastPointer?.cell === cell && tokenAt(cell, lastPointer.x, lastPointer.y);
+      if (now && now.name === tok.name) showHover(cell, now);
+      else hover = null;
+    }, 350),
+  };
+}
+
+// Go to where `name` is defined: its cell in the notebook, or its Help entry.
+function goToDefinition(name, from) {
+  hideHover();
+  const res = resolveName(name, from);
+  if (!res) { toast(`No definition of ${name}`); return; }
+  if (res.kind === 'builtin') { showHelp(res.doc.name); return; }
+  const { cell, index } = res.site;
+  focusCell(cell);
+  cell.ta.setSelectionRange(index, index + name.length);
+  cell.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  cell.el.classList.remove('flash');
+  void cell.el.offsetWidth; // restart the animation
+  cell.el.classList.add('flash');
+  updateSignature(cell);
+}
+
+function wordAtCaret(ta) {
+  const v = ta.value, p = ta.selectionStart;
+  return (v.slice(0, p).match(/[A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*$/)?.[0] ?? '') + (v.slice(p).match(/^[\wͰ-Ͽ]*/)?.[0] ?? '');
+}
+
+function attachEditorNavigation(cell) {
+  const ta = cell.ta;
+  ta.addEventListener('mousemove', (e) => onEditorPointer(e, cell));
+  ta.addEventListener('mouseleave', () => { hideHover(); lastPointer = null; ta.style.cursor = ''; updateLink({}); });
+  ta.addEventListener('mousedown', (e) => {
+    hideHover();
+    if (!modHeld(e) || e.button !== 0 || cell.type !== 'code') return;
+    const tok = tokenAt(cell, e.clientX, e.clientY);
+    if (!tok || !resolveName(tok.name, cell)) return;
+    e.preventDefault();
+    goToDefinition(tok.name, cell);
+  });
+  ta.addEventListener('scroll', hideHover);
+}
+
+document.addEventListener('keydown', (e) => { if (e.key === 'Meta' || e.key === 'Control') updateLink(e); else hideHover(); });
+document.addEventListener('keyup', (e) => { if (e.key === 'Meta' || e.key === 'Control') updateLink(e); });
+window.addEventListener('scroll', hideHover, { passive: true });
+window.addEventListener('blur', () => { hideHover(); updateLink({}); });
+
+// ---------------------------------------------------------------------------
 // Persistence and sharing
 
 let saveTimer;
@@ -853,6 +1020,7 @@ function buildHelp() {
     h('dt', {}, 'Alt+Enter'), h('dd', {}, 'Run and insert a cell below.'),
     h('dt', {}, 'Tab / Ctrl+Space'), h('dd', {}, 'Complete a name; suggestions also appear as you type.'),
     h('dt', {}, 'F1'), h('dd', {}, 'Show the documentation of the function under the caret.'),
+    h('dt', {}, `${MOD_KEY}-click / F12`), h('dd', {}, 'Go to the definition of a name (Help for builtins). Hover a name for its documentation.'),
     h('dt', {}, '↑ / ↓ at the edges'), h('dd', {}, 'Move between cells.'),
     h('dt', {}, 'Esc'), h('dd', {}, 'Close a popup, then leave the editor.')));
   filter.addEventListener('input', render);

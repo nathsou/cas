@@ -34,6 +34,50 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await idle();
   const eig = await p.$$eval('.cell.code', cs => { const c = cs.find(c => c.querySelector('textarea').value === 'eigenvals(M)'); return c.querySelector('.as-text').textContent; });
   assert(eig === '[6, 4]', 'dependent cell re-ran: ' + eig);
+  // Hover documentation and go to definition, on `eigenvals(M)`.
+  const tokenCenter = (src, name) => p.evaluate(([src, name]) => {
+    const cell = [...document.querySelectorAll('.cell.code')].find(c => c.querySelector('textarea').value === src);
+    const span = [...cell.querySelectorAll('.hl span')].find(s => s.textContent === name);
+    const r = span.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }, [src, name]);
+  let pt = await tokenCenter('eigenvals(M)', 'eigenvals');
+  await p.mouse.move(pt.x, pt.y);
+  await p.waitForSelector('.hovertip');
+  const tipB = await p.$eval('.hovertip', t => t.textContent);
+  assert(tipB.startsWith('eigenvals(M)') && /Eigenvalues/.test(tipB) && /Example: eigenvals/.test(tipB), 'hover shows builtin docs: ' + tipB);
+  pt = await tokenCenter('eigenvals(M)', 'M');
+  await p.mouse.move(pt.x, pt.y);
+  await p.waitForFunction(() => /M = \[\[a, 1\], \[1, a\]\]/.test(document.querySelector('.hovertip')?.textContent ?? ''));
+  const tipU = await p.$eval('.hovertip', t => t.textContent);
+  assert(/Defined 1 cell above, line 2/.test(tipU) && /Ctrl-click/.test(tipU), 'hover shows user definition: ' + tipU);
+  await p.keyboard.down('Control');
+  await p.mouse.move(pt.x + 1, pt.y);
+  const linked = await p.$$eval('.hl .tk-link', l => l.map(x => x.textContent));
+  assert(linked.length === 1 && linked[0] === 'M', 'Ctrl+hover underlines the name: ' + linked);
+  await p.mouse.click(pt.x, pt.y);
+  await p.keyboard.up('Control');
+  const jumped = await p.evaluate(() => { const t = document.activeElement; return t.value.slice(t.selectionStart, t.selectionEnd) + '@' + t.value.split('\n')[0]; });
+  assert(jumped === 'M@a = 5', 'Ctrl+click goes to the definition: ' + jumped);
+  // F12 from the caret, and Ctrl+click on a builtin opens its Help entry.
+  await p.keyboard.press('Control+Home');
+  await p.keyboard.press('ArrowDown');
+  await p.keyboard.press('End');
+  await p.keyboard.press('ArrowLeft');
+  await p.keyboard.press('ArrowLeft');
+  await p.keyboard.press('ArrowLeft');
+  await p.keyboard.press('F12');
+  const f12 = await p.evaluate(() => { const t = document.activeElement; return t.value.slice(t.selectionStart, t.selectionEnd) + '@' + t.selectionStart; });
+  assert(f12 === 'a@0', 'F12 goes to the definition of a: ' + f12);
+  pt = await tokenCenter('eigenvals(M)', 'eigenvals');
+  await p.keyboard.down('Control');
+  await p.mouse.click(pt.x, pt.y);
+  await p.keyboard.up('Control');
+  await p.waitForSelector('body.help-open');
+  const helpExact = await p.$eval('#help-body dt.exact', d => d.textContent);
+  assert(helpExact.startsWith('eigenvals(M)'), 'Ctrl+click on a builtin opens Help: ' + helpExact);
+  await p.click('#help-close');
+  await p.fill('#help-filter', '');
   // New cell at end with completion and error.
   const last = (await p.$$('.cell.code')).pop();
   await (await last.$('textarea')).click();
