@@ -2,6 +2,8 @@
 
 A computer algebra system written in [MoonBit](https://www.moonbitlang.com/), with a browser notebook and a terminal REPL.
 
+**Try it: [nathsou.github.io/cas](https://nathsou.github.io/cas/)**
+
 - **No runtime dependencies.** The kernel uses only the MoonBit core library. The notebook is plain HTML, CSS and JavaScript: math is rendered with native MathML, plots with a canvas, and the kernel runs in a Web Worker.
 - **Small.** The compiled kernel is about 1.9 MB of JavaScript, or 195 KB gzipped.
 - **Exact.** Integers have arbitrary precision, fractions stay exact, and radicals and constants like π stay symbolic until you ask for `N(...)`.
@@ -37,7 +39,13 @@ node scripts/serve.mjs      # notebook at http://localhost:8080/
 node scripts/repl.mjs       # interactive terminal REPL
 ```
 
-The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input. The `web/` folder is a static site: after building, you can host it anywhere, for example on GitHub Pages. It needs to be served over HTTP, because browsers do not start module workers from `file://` pages.
+The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input.
+
+## Hosting
+
+After building, `web/` is a static site with only relative paths, so it can be served from any folder of any web server. It needs HTTP, because browsers do not start module workers from `file://` pages.
+
+The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the notebook to GitHub Pages on every push to `main`. It installs the pinned MoonBit toolchain, runs the unit tests, builds the kernel, runs the end-to-end tests, and deploys `web/` only if everything passes. To use it, set **Settings → Pages → Source** to **GitHub Actions** once. To deploy without a push, run the workflow from the **Actions** tab. To upgrade MoonBit, change `MOONBIT_INSTALL_VERSION` in the workflow to the `moonc` version printed by `moon version --all`.
 
 ## The notebook
 
