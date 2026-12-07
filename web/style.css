@@ -201,6 +201,11 @@ main { max-width: 920px; margin: 0 auto; padding: 18px 18px 40vh; }
 }
 .sighelp em { font-style: normal; font-weight: 700; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
 .sighelp .desc { color: var(--muted); }
+.sighelp .type { color: var(--muted); }
+.sighelp em .type { color: inherit; }
+.sighelp .arg { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--line); font-size: 12px; }
+.sighelp .arg-name { font: 600 12px var(--mono); margin-bottom: 1px; }
+.sighelp .arg b { font: 600 12px var(--mono); }
 
 /* Help */
 #help-panel {

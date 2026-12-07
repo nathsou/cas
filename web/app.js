@@ -99,6 +99,10 @@ const FN_DOCS = JSON.parse(K.kernel_docs());
 const docFor = new Map();
 for (const d of FN_DOCS) for (const n of [d.name, ...d.aliases]) docFor.set(n, d);
 const BUILTINS = new Set(docFor.keys());
+// Argument types and what they mean; a union such as `symbol | list` is
+// explained part by part.
+const TYPE_DOCS = new Map(JSON.parse(K.kernel_doc_types()));
+const baseTypes = (t) => (!t ? [] : TYPE_DOCS.has(t) ? [t] : t.split(' | '));
 const CONSTANTS = new Set(FN_DOCS.filter((d) => d.group === 'Constants').flatMap((d) => [d.name, ...d.aliases]));
 const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|==|!=|<=|>=|\*\*|[-+*/^=<>!'(),;[\]])/g;
 
@@ -619,7 +623,9 @@ function candidates(prefix) {
   };
   return all
     .map((c) => ({ c, r: rank(c) }))
-    .filter(({ c, r }) => r >= 0 && c.name !== prefix)
+    // A function or builtin typed in full stays listed, with its documentation
+    // and arguments; one of your own variables has nothing more to show.
+    .filter(({ c, r }) => r >= 0 && (c.name !== prefix || c.fn || !c.user))
     // User names first, then canonical names before aliases, then shorter names.
     .sort((a, b) => a.r - b.r || (b.c.user ? 1 : 0) - (a.c.user ? 1 : 0) || (a.c.alias ? 1 : 0) - (b.c.alias ? 1 : 0) || a.c.name.length - b.c.name.length || a.c.name.localeCompare(b.c.name))
     .map(({ c }) => c);
@@ -733,14 +739,23 @@ function updateSignature(cell) {
   const ps = d.params;
   let active = call.arg;
   if (ps.at(-1) === '...' && active >= ps.length - 1) active = ps.length - 2;
+  const types = d.types ?? [];
   const sig = h('div', { class: 'sig' }, h('b', {}, call.name), '(');
   ps.forEach((p, k) => {
     if (k) sig.append(', ');
-    sig.append(k === active ? h('em', {}, p) : p);
+    const param = types[k] ? [p, h('span', { class: 'type' }, `: ${types[k]}`)] : [p];
+    sig.append(k === active ? h('em', {}, ...param) : h('span', {}, ...param));
   });
   sig.append(')');
+  const kids = [sig, h('div', { class: 'desc' }, d.desc)];
+  // What the argument being typed should be.
+  const t = types[active];
+  if (t) {
+    const meaning = baseTypes(t).map((b) => h('div', {}, h('b', {}, b), ' — ', TYPE_DOCS.get(b) ?? ''));
+    kids.push(h('div', { class: 'arg' }, h('div', { class: 'arg-name' }, `${ps[active]}: ${t}`), ...meaning));
+  }
   const el = signature?.el ?? h('div', { class: 'sighelp', role: 'tooltip' });
-  el.replaceChildren(sig, h('div', { class: 'desc' }, d.desc));
+  el.replaceChildren(...kids);
   if (!signature) document.body.append(el);
   const mark = caretRect(cell);
   const lineTop = mark.top + window.scrollY;
@@ -995,6 +1010,11 @@ function buildHelp() {
     if (lang.length) {
       panel.append(h('h3', {}, 'Language'));
       panel.append(h('dl', {}, lang.flatMap(([src, desc]) => [h('dt', {}, example(src)), h('dd', {}, desc)])));
+    }
+    const types = [...TYPE_DOCS].filter(([t, desc]) => hit(t, desc) || (q && 'argument types'.includes(q)));
+    if (types.length) {
+      panel.append(h('h3', {}, 'Argument types'));
+      panel.append(h('dl', { class: 'types' }, types.flatMap(([t, desc]) => [h('dt', {}, h('span', { class: 'sig' }, t)), h('dd', {}, desc)])));
     }
     // An exact name match comes first.
     const exact = q && docFor.get(filter.value.trim());

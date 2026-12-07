@@ -26,6 +26,8 @@ pub fn parse_program(String) -> Array[Stmt] raise LangError
 
 pub fn tokenize(String) -> Array[Token] raise LangError
 
+pub let type_docs : Array[(String, String)]
+
 // Errors
 pub(all) suberror EvalError {
   EvalError(String)
@@ -54,7 +56,9 @@ pub(all) struct FnDoc {
   aliases : Array[String]
   group : String
   sig : String
+  short : String
   params : Array[String]
+  types : Array[String]
   desc : String
   example : String
 }

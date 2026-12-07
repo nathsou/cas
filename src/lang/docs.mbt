@@ -2,207 +2,209 @@
 // completion, signature help, the notebook's help panel and help(name).
 //
 // Each line is `signature | description | example | aliases`; `# Group`
-// starts a group. A parameter ending in `?` is optional and `...` repeats.
+// starts a group. Parameters are `name: type`; a name ending in `?` is
+// optional and `...` repeats the parameter before it. The types are
+// explained in `type_source` below.
 
 ///|
 let doc_source : String =
   #|# Algebra
-  #|expand(e) | Multiply out products and powers. | expand((x + 1)^5) |
-  #|factor(e) | Factor a polynomial over the rationals (also multivariate), or an integer. | factor(x^4 - 1) |
-  #|simplify(e) | Try several rewritings and keep the simplest result. | simplify(sin(x)^2 + cos(x)^2) |
-  #|cancel(e) | Cancel common factors of a rational function. | cancel((x^2 - 1)/(x - 1)) |
-  #|together(e) | Combine a sum over a common denominator. | together(1/x + 1/y) |
-  #|apart(e, x?) | Partial fraction decomposition in x. | apart(1/(x^2 - 1), x) |
-  #|sqf(p) | Square-free factorization. | sqf((x - 1)^2 (x + 2)) |
-  #|trigsimp(e) | Simplify trigonometric expressions. | trigsimp(sin(x)^4 - cos(x)^4) |
-  #|expand_trig(e) | Expand sums and multiples inside trigonometric functions. | expand_trig(sin(2x)) | trigexpand
-  #|expand_log(e) | Split logarithms of products and powers. | expand_log(log(x^2 y)) | logexpand
-  #|logcombine(e) | Merge sums of logarithms into one. | logcombine(log(x) + log(y)) |
-  #|powsimp(e) | Combine powers with the same base. | powsimp(x^a x^b) |
-  #|trig_to_exp(e) | Rewrite trigonometric functions with complex exponentials. | trig_to_exp(cos(x)) | exponentialize
-  #|exp_to_trig(e) | Rewrite complex exponentials with sin and cos (symbols taken as real). | exp_to_trig(exp(I x)) |
-  #|numer(e) | Numerator of a fraction. | numer((x + 1)/x) |
-  #|denom(e) | Denominator of a fraction. | denom((x + 1)/x) |
-  #|subs(e, x, value) | Substitute a value for x; also subs(e, x = v) or a list of equations. | subs(x^2 + y, x = 2) | substitute
+  #|expand(e: expr) | Multiply out products and powers. | expand((x + 1)^5) |
+  #|factor(e: expr) | Factor a polynomial over the rationals (also multivariate), or an integer. | factor(x^4 - 1) |
+  #|simplify(e: expr) | Try several rewritings and keep the simplest result. | simplify(sin(x)^2 + cos(x)^2) |
+  #|cancel(e: expr) | Cancel common factors of a rational function. | cancel((x^2 - 1)/(x - 1)) |
+  #|together(e: expr) | Combine a sum over a common denominator. | together(1/x + 1/y) |
+  #|apart(e: expr, x?: symbol) | Partial fraction decomposition in x. | apart(1/(x^2 - 1), x) |
+  #|sqf(p: poly) | Square-free factorization. | sqf((x - 1)^2 (x + 2)) |
+  #|trigsimp(e: expr) | Simplify trigonometric expressions. | trigsimp(sin(x)^4 - cos(x)^4) |
+  #|expand_trig(e: expr) | Expand sums and multiples inside trigonometric functions. | expand_trig(sin(2x)) | trigexpand
+  #|expand_log(e: expr) | Split logarithms of products and powers. | expand_log(log(x^2 y)) | logexpand
+  #|logcombine(e: expr) | Merge sums of logarithms into one. | logcombine(log(x) + log(y)) |
+  #|powsimp(e: expr) | Combine powers with the same base. | powsimp(x^a x^b) |
+  #|trig_to_exp(e: expr) | Rewrite trigonometric functions with complex exponentials. | trig_to_exp(cos(x)) | exponentialize
+  #|exp_to_trig(e: expr) | Rewrite complex exponentials with sin and cos (symbols taken as real). | exp_to_trig(exp(I x)) |
+  #|numer(e: expr) | Numerator of a fraction. | numer((x + 1)/x) |
+  #|denom(e: expr) | Denominator of a fraction. | denom((x + 1)/x) |
+  #|subs(e: expr, x: symbol | equation | list, value?: expr) | Substitute a value for x; also subs(e, x = v) or a list of equations. | subs(x^2 + y, x = 2) | substitute
   #|# Polynomials
-  #|gcd(a, b, ...) | Greatest common divisor of numbers or polynomials. | gcd(x^2 - 1, x^2 + 2x + 1) |
-  #|lcm(a, b, ...) | Least common multiple of numbers or polynomials. | lcm(4, 6, 10) |
-  #|degree(p, x?) | Degree in a variable. | degree(x^3 + x, x) |
-  #|coeffs(p, x?) | Coefficients, lowest degree first. | coeffs(3x^2 + 2x + 1, x) |
-  #|coeff(p, x, n) | Coefficient of x^n. | coeff((x + 1)^4, x, 2) |
-  #|divide(p, q, x?) | Quotient and remainder [q, r] of polynomial division. | divide(x^3 + 1, x + 1, x) |
-  #|quo(p, q, x?) | Quotient of polynomial division. | quo(x^3 + 1, x - 1, x) |
-  #|rem(p, q, x?) | Remainder of polynomial division. | rem(x^3 + 1, x - 1, x) |
-  #|resultant(p, q, x?) | Resultant of two polynomials. | resultant(x^2 - 2, x - y, x) |
-  #|discriminant(p, x?) | Discriminant of a polynomial. | discriminant(a x^2 + b x + c, x) | disc
-  #|roots(p, x?) | All complex roots of a polynomial, numerically. | roots(x^5 - x - 1) | nroots
+  #|gcd(a: poly, b: poly, ...) | Greatest common divisor of numbers or polynomials. | gcd(x^2 - 1, x^2 + 2x + 1) |
+  #|lcm(a: poly, b: poly, ...) | Least common multiple of numbers or polynomials. | lcm(4, 6, 10) |
+  #|degree(p: poly, x?: symbol) | Degree in a variable. | degree(x^3 + x, x) |
+  #|coeffs(p: poly, x?: symbol) | Coefficients, lowest degree first. | coeffs(3x^2 + 2x + 1, x) |
+  #|coeff(p: poly, x: symbol, n: integer) | Coefficient of x^n. | coeff((x + 1)^4, x, 2) |
+  #|divide(p: poly, q: poly, x?: symbol) | Quotient and remainder [q, r] of polynomial division. | divide(x^3 + 1, x + 1, x) |
+  #|quo(p: poly, q: poly, x?: symbol) | Quotient of polynomial division. | quo(x^3 + 1, x - 1, x) |
+  #|rem(p: poly, q: poly, x?: symbol) | Remainder of polynomial division. | rem(x^3 + 1, x - 1, x) |
+  #|resultant(p: poly, q: poly, x?: symbol) | Resultant of two polynomials. | resultant(x^2 - 2, x - y, x) |
+  #|discriminant(p: poly, x?: symbol) | Discriminant of a polynomial. | discriminant(a x^2 + b x + c, x) | disc
+  #|roots(p: poly, x?: symbol) | All complex roots of a polynomial, numerically. | roots(x^5 - x - 1) | nroots
   #|# Calculus
-  #|diff(f, x, n?) | Derivative; n-th derivative, or with respect to several variables in turn. | diff(sin(x) x^2, x) | D, derivative
-  #|integrate(f, x, a?, b?) | Indefinite integral, or definite from a to b. | integrate(x e^x, x) | int, integral
-  #|nintegrate(f, x, a, b) | Numerical integral (tanh-sinh quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
-  #|limit(f, x, a, dir?) | Limit as x tends to a; dir "+" or "-" for a one-sided limit. | limit(sin(x)/x, x, 0) | lim
-  #|series(f, x, a?, n?) | Taylor or Laurent series around a, up to order n. | series(exp(x), x, 0, 6) | taylor
-  #|sum(e, k, a, b) | Sum over k from a to b; symbolic bounds and oo allowed. | sum(k^2, k, 1, n) |
-  #|product(e, k, a, b) | Product over k from a to b. | product(k, k, 1, 10) |
+  #|diff(f: expr, x: symbol, n?: integer | symbol) | Derivative; n-th derivative, or with respect to several variables in turn. | diff(sin(x) x^2, x) | D, derivative
+  #|integrate(f: expr, x: symbol, a?: expr, b?: expr) | Indefinite integral, or definite from a to b. | integrate(x e^x, x) | int, integral
+  #|nintegrate(f: expr, x: symbol, a: number, b: number) | Numerical integral (tanh-sinh quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
+  #|limit(f: expr, x: symbol, a: expr, dir?: "+" | "-") | Limit as x tends to a; dir "+" or "-" for a one-sided limit. | limit(sin(x)/x, x, 0) | lim
+  #|series(f: expr, x: symbol, a?: expr, n?: integer) | Taylor or Laurent series around a, up to order n. | series(exp(x), x, 0, 6) | taylor
+  #|sum(e: expr, k: symbol, a: expr, b: expr) | Sum over k from a to b; symbolic bounds and oo allowed. | sum(k^2, k, 1, n) |
+  #|product(e: expr, k: symbol, a: expr, b: expr) | Product over k from a to b. | product(k, k, 1, 10) |
   #|# Equations
-  #|solve(eq, x?) | Exact solutions; a list of equations and variables for systems. | solve(x^2 - 3x + 2 = 0, x) |
-  #|nsolve(eq, x, x0?) | Numerical root near x0. | nsolve(cos(x) = x, x, 1) | findroot
-  #|lhs(eq) | Left-hand side of an equation. | lhs(x + 1 = 3) |
-  #|rhs(eq) | Right-hand side of an equation. | rhs(x + 1 = 3) |
+  #|solve(eq: equation | list, x?: symbol | list) | Exact solutions; a list of equations and variables for systems. | solve(x^2 - 3x + 2 = 0, x) |
+  #|nsolve(eq: equation, x: symbol, x0?: number) | Numerical root near x0. | nsolve(cos(x) = x, x, 1) | findroot
+  #|lhs(eq: equation) | Left-hand side of an equation. | lhs(x + 1 = 3) |
+  #|rhs(eq: equation) | Right-hand side of an equation. | rhs(x + 1 = 3) |
   #|# Linear algebra
-  #|det(M) | Determinant. | det([[a, b], [c, d]]) | determinant
-  #|inv(M) | Inverse matrix. | inv([[1, 2], [3, 4]]) | inverse
-  #|transpose(M) | Transpose (also M'). | transpose([[1, 2], [3, 4]]) |
-  #|rref(M) | Reduced row echelon form. | rref([[1, 2, 3], [4, 5, 6]]) |
-  #|rank(M) | Rank. | rank([[1, 2], [2, 4]]) |
-  #|trace(M) | Sum of the diagonal. | trace([[1, 2], [3, 4]]) | tr
-  #|nullspace(M) | Basis of the null space. | nullspace([[1, 2], [2, 4]]) | kernel
-  #|columnspace(M) | Basis of the column space. | columnspace([[1, 2], [2, 4]]) | colspace
-  #|rowspace(M) | Basis of the row space. | rowspace([[1, 2], [2, 4]]) |
-  #|charpoly(M, x?) | Characteristic polynomial det(x I - M). | charpoly([[1, 2], [3, 4]], t) |
-  #|minpoly(M, x?) | Minimal polynomial. | minpoly([[2, 0], [0, 2]], x) | minimal_polynomial
-  #|eigenvals(M) | Eigenvalues, repeated by multiplicity. | eigenvals([[2, 1], [1, 2]]) | eigenvalues
-  #|eigenvects(M) | [value, multiplicity, basis] for each eigenvalue. | eigenvects([[2, 1], [1, 2]]) | eigenvectors
-  #|neigenvals(M) | Eigenvalues, numerically. | neigenvals([[1, 2, 3], [4, 5, 6], [7, 8, 10]]) | neigenvalues
-  #|singular_values(M) | Singular values, largest first. | singular_values([[3, 0], [0, 4]]) | svals
-  #|linsolve(A, b) | Solve A x = b; free parameters t1, t2, … when the solution is not unique. | linsolve([[1, 2], [2, 4]], [3, 6]) |
-  #|lstsq(A, b) | Least-squares solution of an overdetermined system. | lstsq([[1, 0], [1, 1], [1, 2]], [1, 2, 4]) | least_squares
-  #|pinv(M) | Moore–Penrose pseudo-inverse. | pinv([[1, 2], [2, 4]]) | pseudoinverse
-  #|expm(M, t?) | Matrix exponential exp(t M). | expm([[0, -1], [1, 0]], t) | matrix_exp
-  #|matfun(M, f) | Apply a function to a matrix, e.g. x -> sqrt(x). | matfun([[4, 0], [0, 9]], x -> sqrt(x)) | matrix_function
-  #|identity(n) | n×n identity matrix. | identity(3) | eye
-  #|zeros(m, n?) | Matrix of zeros (square if n is omitted). | zeros(2, 3) |
-  #|ones(m, n?) | Matrix of ones (square if n is omitted). | ones(2) |
-  #|diag(v) | Diagonal matrix from a list, or the diagonal of a square matrix. | diag([1, 2, 3]) |
-  #|matrix(m, n, f) | m×n matrix with entries f(i, j). | matrix(3, 3, (i, j) -> 1/(i + j - 1)) |
-  #|row(M, i) | Row i (from 1). | row([[1, 2], [3, 4]], 2) |
-  #|col(M, j) | Column j (from 1). | col([[1, 2], [3, 4]], 1) | column
-  #|hstack(A, B, ...) | Join matrices side by side. | hstack([[1], [2]], [[3], [4]]) |
-  #|vstack(A, B, ...) | Stack matrices on top of each other. | vstack([[1, 2]], [[3, 4]]) |
-  #|minor(M, i, j) | Determinant without row i and column j. | minor([[1, 2], [3, 4]], 1, 1) |
-  #|cofactor(M, i, j) | Signed minor (-1)^(i+j) minor(M, i, j). | cofactor([[1, 2], [3, 4]], 1, 2) |
-  #|adjugate(M) | Adjugate (transpose of the cofactor matrix). | adjugate([[1, 2], [3, 4]]) | adj
-  #|issymmetric(M) | Whether M equals its transpose. | issymmetric([[1, 2], [2, 1]]) | is_symmetric
-  #|dot(u, v) | Dot product. | dot([1, 2, 3], [4, 5, 6]) |
-  #|cross(u, v) | Cross product of 3-vectors. | cross([1, 0, 0], [0, 1, 0]) |
-  #|outer(u, v) | Outer product u v'. | outer([1, 2], [3, 4]) |
-  #|kron(A, B) | Kronecker product. | kron([[1, 2], [3, 4]], [[0, 1], [1, 0]]) | kronecker
-  #|norm(v, p?) | Euclidean norm, p-norm, or max norm for p = oo; Frobenius norm of a matrix. | norm([3, 4]) |
-  #|projection(u, v) | Projection of u onto v. | projection([1, 1], [1, 0]) | project
-  #|angle(u, v) | Angle between two vectors; angle(z) is the argument of a complex number. | angle([1, 0], [1, 1]) |
+  #|det(M: matrix) | Determinant. | det([[a, b], [c, d]]) | determinant
+  #|inv(M: matrix) | Inverse matrix. | inv([[1, 2], [3, 4]]) | inverse
+  #|transpose(M: matrix) | Transpose (also M'). | transpose([[1, 2], [3, 4]]) |
+  #|rref(M: matrix) | Reduced row echelon form. | rref([[1, 2, 3], [4, 5, 6]]) |
+  #|rank(M: matrix) | Rank. | rank([[1, 2], [2, 4]]) |
+  #|trace(M: matrix) | Sum of the diagonal. | trace([[1, 2], [3, 4]]) | tr
+  #|nullspace(M: matrix) | Basis of the null space. | nullspace([[1, 2], [2, 4]]) | kernel
+  #|columnspace(M: matrix) | Basis of the column space. | columnspace([[1, 2], [2, 4]]) | colspace
+  #|rowspace(M: matrix) | Basis of the row space. | rowspace([[1, 2], [2, 4]]) |
+  #|charpoly(M: matrix, x?: symbol) | Characteristic polynomial det(x I - M). | charpoly([[1, 2], [3, 4]], t) |
+  #|minpoly(M: matrix, x?: symbol) | Minimal polynomial. | minpoly([[2, 0], [0, 2]], x) | minimal_polynomial
+  #|eigenvals(M: matrix) | Eigenvalues, repeated by multiplicity. | eigenvals([[2, 1], [1, 2]]) | eigenvalues
+  #|eigenvects(M: matrix) | [value, multiplicity, basis] for each eigenvalue. | eigenvects([[2, 1], [1, 2]]) | eigenvectors
+  #|neigenvals(M: matrix) | Eigenvalues, numerically. | neigenvals([[1, 2, 3], [4, 5, 6], [7, 8, 10]]) | neigenvalues
+  #|singular_values(M: matrix) | Singular values, largest first. | singular_values([[3, 0], [0, 4]]) | svals
+  #|linsolve(A: matrix, b: vector) | Solve A x = b; free parameters t1, t2, … when the solution is not unique. | linsolve([[1, 2], [2, 4]], [3, 6]) |
+  #|lstsq(A: matrix, b: vector) | Least-squares solution of an overdetermined system. | lstsq([[1, 0], [1, 1], [1, 2]], [1, 2, 4]) | least_squares
+  #|pinv(M: matrix) | Moore–Penrose pseudo-inverse. | pinv([[1, 2], [2, 4]]) | pseudoinverse
+  #|expm(M: matrix, t?: expr) | Matrix exponential exp(t M). | expm([[0, -1], [1, 0]], t) | matrix_exp
+  #|matfun(M: matrix, f: function) | Apply a function to a matrix, e.g. x -> sqrt(x). | matfun([[4, 0], [0, 9]], x -> sqrt(x)) | matrix_function
+  #|identity(n: integer) | n×n identity matrix. | identity(3) | eye
+  #|zeros(m: integer, n?: integer) | Matrix of zeros (square if n is omitted). | zeros(2, 3) |
+  #|ones(m: integer, n?: integer) | Matrix of ones (square if n is omitted). | ones(2) |
+  #|diag(v: vector | matrix) | Diagonal matrix from a list, or the diagonal of a square matrix. | diag([1, 2, 3]) |
+  #|matrix(m: integer, n: integer, f: function) | m×n matrix with entries f(i, j). | matrix(3, 3, (i, j) -> 1/(i + j - 1)) |
+  #|row(M: matrix, i: integer) | Row i (from 1). | row([[1, 2], [3, 4]], 2) |
+  #|col(M: matrix, j: integer) | Column j (from 1). | col([[1, 2], [3, 4]], 1) | column
+  #|hstack(A: matrix, B: matrix, ...) | Join matrices side by side. | hstack([[1], [2]], [[3], [4]]) |
+  #|vstack(A: matrix, B: matrix, ...) | Stack matrices on top of each other. | vstack([[1, 2]], [[3, 4]]) |
+  #|minor(M: matrix, i: integer, j: integer) | Determinant without row i and column j. | minor([[1, 2], [3, 4]], 1, 1) |
+  #|cofactor(M: matrix, i: integer, j: integer) | Signed minor (-1)^(i+j) minor(M, i, j). | cofactor([[1, 2], [3, 4]], 1, 2) |
+  #|adjugate(M: matrix) | Adjugate (transpose of the cofactor matrix). | adjugate([[1, 2], [3, 4]]) | adj
+  #|issymmetric(M: matrix) | Whether M equals its transpose. | issymmetric([[1, 2], [2, 1]]) | is_symmetric
+  #|dot(u: vector, v: vector) | Dot product. | dot([1, 2, 3], [4, 5, 6]) |
+  #|cross(u: vector, v: vector) | Cross product of 3-vectors. | cross([1, 0, 0], [0, 1, 0]) |
+  #|outer(u: vector, v: vector) | Outer product u v'. | outer([1, 2], [3, 4]) |
+  #|kron(A: matrix, B: matrix) | Kronecker product. | kron([[1, 2], [3, 4]], [[0, 1], [1, 0]]) | kronecker
+  #|norm(v: vector | matrix, p?: number) | Euclidean norm, p-norm, or max norm for p = oo; Frobenius norm of a matrix. | norm([3, 4]) |
+  #|projection(u: vector, v: vector) | Projection of u onto v. | projection([1, 1], [1, 0]) | project
+  #|angle(u: vector, v: vector) | Angle between two vectors; angle(z) is the argument of a complex number. | angle([1, 0], [1, 1]) |
   #|# Matrix decompositions
-  #|lu(M) | LU decomposition with pivoting: [P, L, U] with P M = L U. | lu([[1, 2], [3, 4]]) |
-  #|qr(M) | QR decomposition: [Q, R] with orthonormal columns in Q. | qr([[1, 1], [1, 0]]) |
-  #|cholesky(M) | Lower-triangular L with L L' = M, for positive definite M. | cholesky([[4, 2], [2, 3]]) |
-  #|diagonalize(M) | [P, D] with M = P D P^(-1). | diagonalize([[2, 1], [1, 2]]) |
-  #|jordan(M) | Jordan normal form. | jordan([[1, 1], [0, 1]]) | jordan_form
-  #|gram_schmidt(vs) | Orthonormalize a list of vectors. | gram_schmidt([[1, 1, 0], [1, 0, 1]]) | orthonormalize, orthogonalize
+  #|lu(M: matrix) | LU decomposition with pivoting: [P, L, U] with P M = L U. | lu([[1, 2], [3, 4]]) |
+  #|qr(M: matrix) | QR decomposition: [Q, R] with orthonormal columns in Q. | qr([[1, 1], [1, 0]]) |
+  #|cholesky(M: matrix) | Lower-triangular L with L L' = M, for positive definite M. | cholesky([[4, 2], [2, 3]]) |
+  #|diagonalize(M: matrix) | [P, D] with M = P D P^(-1). | diagonalize([[2, 1], [1, 2]]) |
+  #|jordan(M: matrix) | Jordan normal form. | jordan([[1, 1], [0, 1]]) | jordan_form
+  #|gram_schmidt(vs: list of vectors) | Orthonormalize a list of vectors. | gram_schmidt([[1, 1, 0], [1, 0, 1]]) | orthonormalize, orthogonalize
   #|# Number theory
-  #|isprime(n) | Primality test (deterministic below 3.3·10^24). | isprime(2^61 - 1) | is_prime
-  #|nextprime(n) | Smallest prime greater than n. | nextprime(1000) |
-  #|prevprime(n) | Largest prime less than n. | prevprime(100) |
-  #|prime(n) | The n-th prime (n ≤ 2·10^9). | prime(10^6) | nthprime
-  #|primepi(n) | Number of primes up to n (n ≤ 10^11). | primepi(10^9) | prime_pi
-  #|primes(a, b?) | Primes up to a, or between a and b. | primes(50, 100) |
-  #|factorint(n) | Prime factorization as [prime, exponent] pairs. | factorint(360) |
-  #|primefactors(n) | Distinct prime factors. | primefactors(360) |
-  #|divisors(n) | All positive divisors. | divisors(60) |
-  #|numdivisors(n) | Number of divisors. | numdivisors(60) | tau
-  #|sigma(n, k?) | Sum of the k-th powers of the divisors (k = 1 by default). | sigma(28) | divisor_sigma
-  #|totient(n) | Euler's φ: integers up to n coprime to n. | totient(36) | phi, eulerphi
-  #|carmichael(n) | Carmichael's λ: exponent of the multiplicative group mod n. | carmichael(561) |
-  #|mobius(n) | Möbius function μ(n). | mobius(30) | moebius
-  #|jacobi(a, n) | Jacobi symbol (a/n); the Legendre symbol when n is prime. | jacobi(2, 7) | legendre
-  #|mod(a, n) | Remainder of a modulo n, between 0 and n - 1. | mod(-7, 3) |
-  #|powmod(b, e, n) | b^e modulo n. | powmod(2, 100, 101) |
-  #|modinv(a, n) | Inverse of a modulo n. | modinv(3, 7) | invmod
-  #|gcdex(a, b) | [g, s, t] with s a + t b = g = gcd(a, b). | gcdex(240, 46) | xgcd, egcd
-  #|crt(residues, moduli) | Chinese remainder theorem (moduli need not be coprime). | crt([2, 3, 2], [3, 5, 7]) | chinese
-  #|order(a, n) | Multiplicative order of a modulo n. | order(2, 7) | multiplicative_order, ordermod
-  #|primitive_root(n) | Smallest primitive root modulo n. | primitive_root(23) | primroot
-  #|discrete_log(a, b, n) | x with a^x ≡ b (mod n). | discrete_log(3, 13, 17) | dlog
-  #|sqrtmod(a, n) | Square roots of a modulo n. | sqrtmod(10, 13) | sqrt_mod
-  #|fibonacci(n) | n-th Fibonacci number. | fibonacci(100) | fib
-  #|lucas(n) | n-th Lucas number. | lucas(10) |
-  #|primorial(n) | Product of the primes up to n. | primorial(10) |
-  #|digits(n, b?) | Digits of n in base b (10 by default), most significant first. | digits(2^100) |
-  #|isqrt(n) | Integer square root ⌊√n⌋. | isqrt(10^20 + 1) |
-  #|iroot(n, k) | Integer k-th root ⌊n^(1/k)⌋. | iroot(10^30, 3) |
-  #|issquare(n) | Whether n is a perfect square. | issquare(144) |
-  #|binomial(n, k) | Binomial coefficient. | binomial(10, 3) |
-  #|factorial(n) | n!, also written n!; Γ(n + 1) for non-integers. | factorial(20) |
+  #|isprime(n: integer) | Primality test (deterministic below 3.3·10^24). | isprime(2^61 - 1) | is_prime
+  #|nextprime(n: integer) | Smallest prime greater than n. | nextprime(1000) |
+  #|prevprime(n: integer) | Largest prime less than n. | prevprime(100) |
+  #|prime(n: integer) | The n-th prime (n ≤ 2·10^9). | prime(10^6) | nthprime
+  #|primepi(n: integer) | Number of primes up to n (n ≤ 10^11). | primepi(10^9) | prime_pi
+  #|primes(a: integer, b?: integer) | Primes up to a, or between a and b. | primes(50, 100) |
+  #|factorint(n: integer) | Prime factorization as [prime, exponent] pairs. | factorint(360) |
+  #|primefactors(n: integer) | Distinct prime factors. | primefactors(360) |
+  #|divisors(n: integer) | All positive divisors. | divisors(60) |
+  #|numdivisors(n: integer) | Number of divisors. | numdivisors(60) | tau
+  #|sigma(n: integer, k?: integer) | Sum of the k-th powers of the divisors (k = 1 by default). | sigma(28) | divisor_sigma
+  #|totient(n: integer) | Euler's φ: integers up to n coprime to n. | totient(36) | phi, eulerphi
+  #|carmichael(n: integer) | Carmichael's λ: exponent of the multiplicative group mod n. | carmichael(561) |
+  #|mobius(n: integer) | Möbius function μ(n). | mobius(30) | moebius
+  #|jacobi(a: integer, n: integer) | Jacobi symbol (a/n); the Legendre symbol when n is prime. | jacobi(2, 7) | legendre
+  #|mod(a: integer, n: integer) | Remainder of a modulo n, between 0 and n - 1. | mod(-7, 3) |
+  #|powmod(b: integer, e: integer, n: integer) | b^e modulo n. | powmod(2, 100, 101) |
+  #|modinv(a: integer, n: integer) | Inverse of a modulo n. | modinv(3, 7) | invmod
+  #|gcdex(a: integer, b: integer) | [g, s, t] with s a + t b = g = gcd(a, b). | gcdex(240, 46) | xgcd, egcd
+  #|crt(residues: list of integers, moduli: list of integers) | Chinese remainder theorem (moduli need not be coprime). | crt([2, 3, 2], [3, 5, 7]) | chinese
+  #|order(a: integer, n: integer) | Multiplicative order of a modulo n. | order(2, 7) | multiplicative_order, ordermod
+  #|primitive_root(n: integer) | Smallest primitive root modulo n. | primitive_root(23) | primroot
+  #|discrete_log(a: integer, b: integer, n: integer) | x with a^x ≡ b (mod n). | discrete_log(3, 13, 17) | dlog
+  #|sqrtmod(a: integer, n: integer) | Square roots of a modulo n. | sqrtmod(10, 13) | sqrt_mod
+  #|fibonacci(n: integer) | n-th Fibonacci number. | fibonacci(100) | fib
+  #|lucas(n: integer) | n-th Lucas number. | lucas(10) |
+  #|primorial(n: integer) | Product of the primes up to n. | primorial(10) |
+  #|digits(n: integer, b?: integer) | Digits of n in base b (10 by default), most significant first. | digits(2^100) |
+  #|isqrt(n: integer) | Integer square root ⌊√n⌋. | isqrt(10^20 + 1) |
+  #|iroot(n: integer, k: integer) | Integer k-th root ⌊n^(1/k)⌋. | iroot(10^30, 3) |
+  #|issquare(n: integer) | Whether n is a perfect square. | issquare(144) |
+  #|binomial(n: integer, k: integer) | Binomial coefficient. | binomial(10, 3) |
+  #|factorial(n: number) | n!, also written n!; Γ(n + 1) for non-integers. | factorial(20) |
   #|# Complex analysis
-  #|re(z) | Real part of a number. | re((1 + 2I)^2) |
-  #|im(z) | Imaginary part of a number. | im((1 + 2I)^2) |
-  #|conjugate(z) | Complex conjugate of a number. | conjugate(2 - 3I) | conj
-  #|abs(z) | Absolute value or modulus. | abs(3 + 4I) |
-  #|arg(z) | Argument (principal value, in (-π, π]). | arg(-1 + I) |
-  #|polar(z) | Modulus and argument [r, θ]. | polar(1 + I) |
-  #|from_polar(r, θ) | The complex number r e^(iθ) as a + b I. | from_polar(2, pi/3) | cis
-  #|expand_complex(e) | Split into real and imaginary parts (symbols taken as real). | expand_complex(exp(x + I y)) | rectform, rect
-  #|residue(f, z, z0) | Residue of f at z = z0. | residue(1/(z^2 + 1), z, I) |
-  #|poles(f, z, c?, r?) | Poles and their orders, optionally inside |z - c| < r. | poles(1/(z^2 (z - 1)), z) | singularities
-  #|residues(f, z, c?, r?) | [pole, residue] pairs, optionally inside |z - c| < r. | residues(tan(z), z, 0, 2) |
-  #|contour_integral(f, z, c, r) | ∮ f dz counterclockwise around |z - c| = r, by the residue theorem. | contour_integral(1/sin(z), z, 0, 4) | contour
-  #|laurent(f, z, z0, n?) | Laurent series around z0, up to order n. | laurent(exp(z)/z^2, z, 0, 3) |
-  #|is_analytic(f, z?) | Whether f satisfies the Cauchy–Riemann equations everywhere. | is_analytic(z^2 + exp(z), z) | analytic, holomorphic
-  #|cauchy_riemann(u, v, x, y) | Whether u + i v satisfies the Cauchy–Riemann equations. | cauchy_riemann(x^2 - y^2, 2x y, x, y) |
-  #|harmonic_conjugate(u, x, y) | v such that u + i v is analytic. | harmonic_conjugate(x^2 - y^2, x, y) |
+  #|re(z: complex) | Real part of a number. | re((1 + 2I)^2) |
+  #|im(z: complex) | Imaginary part of a number. | im((1 + 2I)^2) |
+  #|conjugate(z: complex) | Complex conjugate of a number. | conjugate(2 - 3I) | conj
+  #|abs(z: complex) | Absolute value or modulus. | abs(3 + 4I) |
+  #|arg(z: complex) | Argument (principal value, in (-π, π]). | arg(-1 + I) |
+  #|polar(z: complex) | Modulus and argument [r, θ]. | polar(1 + I) |
+  #|from_polar(r: number, θ: number) | The complex number r e^(iθ) as a + b I. | from_polar(2, pi/3) | cis
+  #|expand_complex(e: expr) | Split into real and imaginary parts (symbols taken as real). | expand_complex(exp(x + I y)) | rectform, rect
+  #|residue(f: expr, z: symbol, z0: complex) | Residue of f at z = z0. | residue(1/(z^2 + 1), z, I) |
+  #|poles(f: expr, z: symbol, c?: complex, r?: number) | Poles and their orders, optionally inside |z - c| < r. | poles(1/(z^2 (z - 1)), z) | singularities
+  #|residues(f: expr, z: symbol, c?: complex, r?: number) | [pole, residue] pairs, optionally inside |z - c| < r. | residues(tan(z), z, 0, 2) |
+  #|contour_integral(f: expr, z: symbol, c: complex, r: number) | ∮ f dz counterclockwise around |z - c| = r, by the residue theorem. | contour_integral(1/sin(z), z, 0, 4) | contour
+  #|laurent(f: expr, z: symbol, z0: complex, n?: integer) | Laurent series around z0, up to order n. | laurent(exp(z)/z^2, z, 0, 3) |
+  #|is_analytic(f: expr, z?: symbol) | Whether f satisfies the Cauchy–Riemann equations everywhere. | is_analytic(z^2 + exp(z), z) | analytic, holomorphic
+  #|cauchy_riemann(u: expr, v: expr, x: symbol, y: symbol) | Whether u + i v satisfies the Cauchy–Riemann equations. | cauchy_riemann(x^2 - y^2, 2x y, x, y) |
+  #|harmonic_conjugate(u: expr, x: symbol, y: symbol) | v such that u + i v is analytic. | harmonic_conjugate(x^2 - y^2, x, y) |
   #|# Elementary functions
-  #|sqrt(x) | Square root (principal value). | sqrt(8) |
-  #|root(x, n) | n-th root x^(1/n). | root(27, 3) |
-  #|exp(x) | Exponential e^x. | exp(I pi) |
-  #|log(x, b?) | Natural logarithm, or logarithm in base b. | log(8, 2) |
-  #|ln(x) | Natural logarithm. | ln(E^2) |
-  #|sin(x) | Sine. | sin(pi/6) |
-  #|cos(x) | Cosine. | cos(pi/4) |
-  #|tan(x) | Tangent. | tan(pi/3) |
-  #|cot(x) | Cotangent. | cot(pi/4) |
-  #|sec(x) | Secant. | sec(0) |
-  #|csc(x) | Cosecant. | csc(pi/2) |
-  #|asin(x) | Inverse sine. | asin(1/2) |
-  #|acos(x) | Inverse cosine. | acos(0) |
-  #|atan(x) | Inverse tangent. | atan(1) |
-  #|atan2(y, x) | Angle of the point (x, y). | atan2(1, -1) |
-  #|sinh(x) | Hyperbolic sine. | sinh(0) |
-  #|cosh(x) | Hyperbolic cosine. | cosh(0) |
-  #|tanh(x) | Hyperbolic tangent. | tanh(0) |
-  #|asinh(x) | Inverse hyperbolic sine. | asinh(0) |
-  #|acosh(x) | Inverse hyperbolic cosine. | acosh(1) |
-  #|atanh(x) | Inverse hyperbolic tangent. | atanh(0) |
-  #|floor(x) | Largest integer ≤ x. | floor(7/2) |
-  #|ceil(x) | Smallest integer ≥ x. | ceil(7/2) |
-  #|sign(x) | Sign: -1, 0 or 1. | sign(-5) |
-  #|gamma(x) | Gamma function. | gamma(1/2) |
-  #|erf(x) | Error function. | N(erf(1)) |
+  #|sqrt(x: expr) | Square root (principal value). | sqrt(8) |
+  #|root(x: expr, n: integer) | n-th root x^(1/n). | root(27, 3) |
+  #|exp(x: expr) | Exponential e^x. | exp(I pi) |
+  #|log(x: expr, b?: expr) | Natural logarithm, or logarithm in base b. | log(8, 2) |
+  #|ln(x: expr) | Natural logarithm. | ln(E^2) |
+  #|sin(x: expr) | Sine. | sin(pi/6) |
+  #|cos(x: expr) | Cosine. | cos(pi/4) |
+  #|tan(x: expr) | Tangent. | tan(pi/3) |
+  #|cot(x: expr) | Cotangent. | cot(pi/4) |
+  #|sec(x: expr) | Secant. | sec(0) |
+  #|csc(x: expr) | Cosecant. | csc(pi/2) |
+  #|asin(x: expr) | Inverse sine. | asin(1/2) |
+  #|acos(x: expr) | Inverse cosine. | acos(0) |
+  #|atan(x: expr) | Inverse tangent. | atan(1) |
+  #|atan2(y: expr, x: expr) | Angle of the point (x, y). | atan2(1, -1) |
+  #|sinh(x: expr) | Hyperbolic sine. | sinh(0) |
+  #|cosh(x: expr) | Hyperbolic cosine. | cosh(0) |
+  #|tanh(x: expr) | Hyperbolic tangent. | tanh(0) |
+  #|asinh(x: expr) | Inverse hyperbolic sine. | asinh(0) |
+  #|acosh(x: expr) | Inverse hyperbolic cosine. | acosh(1) |
+  #|atanh(x: expr) | Inverse hyperbolic tangent. | atanh(0) |
+  #|floor(x: expr) | Largest integer ≤ x. | floor(7/2) |
+  #|ceil(x: expr) | Smallest integer ≥ x. | ceil(7/2) |
+  #|sign(x: expr) | Sign: -1, 0 or 1. | sign(-5) |
+  #|gamma(x: expr) | Gamma function. | gamma(1/2) |
+  #|erf(x: expr) | Error function. | N(erf(1)) |
   #|# Numbers
-  #|N(e) | Floating-point value (IEEE double). | N(pi) | evalf, float, numeric
-  #|max(x, ...) | Largest of numbers, or of a list. | max(3, 7, 5) |
-  #|min(x, ...) | Smallest of numbers, or of a list. | min([3, 7, 5]) |
+  #|N(e: expr) | Floating-point value (IEEE double). | N(pi) | evalf, float, numeric
+  #|max(x: number | list, ...) | Largest of numbers, or of a list. | max(3, 7, 5) |
+  #|min(x: number | list, ...) | Smallest of numbers, or of a list. | min([3, 7, 5]) |
   #|# Lists
-  #|seq(e, k, a, b, step?) | List of e for k from a to b. | seq(k^2, k, 1, 10) | table
-  #|range(a, b?, step?) | Integers from 1 to a, or from a to b. | range(1, 10, 2) |
-  #|map(f, list) | Apply a function to each element. | map(t -> t^2, [1, 2, 3]) |
-  #|select(f, list) | Keep the elements where f is true. | select(t -> t > 2, [1, 2, 3, 4]) | filter
-  #|length(list) | Number of elements. | length([1, 2, 3]) | len, size
-  #|first(list) | First element. | first([1, 2, 3]) |
-  #|last(list) | Last element. | last([1, 2, 3]) |
-  #|rest(list) | All but the first element. | rest([1, 2, 3]) |
-  #|reverse(list) | Elements in reverse order. | reverse([1, 2, 3]) |
-  #|sort(list) | Elements in increasing order. | sort([3, 1, 2]) |
-  #|flatten(list) | Remove nesting. | flatten([[1, 2], [3, [4]]]) |
-  #|join(a, b, ...) | Concatenate lists. | join([1, 2], [3]) | concat
-  #|total(list) | Sum of the elements. | total([1, 2, 3]) |
+  #|seq(e: expr, k: symbol, a: number, b: number, step?: number) | List of e for k from a to b. | seq(k^2, k, 1, 10) | table
+  #|range(a: number, b?: number, step?: number) | Integers from 1 to a, or from a to b. | range(1, 10, 2) |
+  #|map(f: function, xs: list) | Apply a function to each element. | map(t -> t^2, [1, 2, 3]) |
+  #|select(f: function, xs: list) | Keep the elements where f is true. | select(t -> t > 2, [1, 2, 3, 4]) | filter
+  #|length(xs: list) | Number of elements. | length([1, 2, 3]) | len, size
+  #|first(xs: list) | First element. | first([1, 2, 3]) |
+  #|last(xs: list) | Last element. | last([1, 2, 3]) |
+  #|rest(xs: list) | All but the first element. | rest([1, 2, 3]) |
+  #|reverse(xs: list) | Elements in reverse order. | reverse([1, 2, 3]) |
+  #|sort(xs: list) | Elements in increasing order. | sort([3, 1, 2]) |
+  #|flatten(xs: list) | Remove nesting. | flatten([[1, 2], [3, [4]]]) |
+  #|join(a: list, b: list, ...) | Concatenate lists. | join([1, 2], [3]) | concat
+  #|total(xs: list) | Sum of the elements. | total([1, 2, 3]) |
   #|# Plots
-  #|plot(f, x, a?, b?) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
-  #|listplot(points) | Plot a list of values, or of [x, y] pairs. | listplot(primes(100)) | scatter
-  #|cplot(f, z, re0?, re1?, im0?, im1?) | Domain colouring: hue is the argument, brightness the modulus. | cplot(sin(z), z) | domain_plot, complexplot
+  #|plot(f: expr | list, x: symbol, a?: number, b?: number) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
+  #|listplot(points: list) | Plot a list of values, or of [x, y] pairs. | listplot(primes(100)) | scatter
+  #|cplot(f: expr, z: symbol, re0?: number, re1?: number, im0?: number, im1?: number) | Domain colouring: hue is the argument, brightness the modulus. | cplot(sin(z), z) | domain_plot, complexplot
   #|# Output and control
-  #|latex(e) | LaTeX source of an expression. | latex(x^2/2) | tex
-  #|text(e) | Plain-text form of an expression, as a string. | text(x^2/2) | string
-  #|if(cond, a, b?) | a when cond is true, otherwise b. | if(3 > 2, "yes", "no") |
-  #|clear(x, ...) | Forget variables or functions. | clear(x) | unset
-  #|help(name) | Documentation of a function. | help(series) |
+  #|latex(e: expr) | LaTeX source of an expression. | latex(x^2/2) | tex
+  #|text(e: expr) | Plain-text form of an expression, as a string. | text(x^2/2) | string
+  #|if(cond: condition, a: expr, b?: expr) | a when cond is true, otherwise b. | if(3 > 2, "yes", "no") |
+  #|clear(x: name, ...) | Forget variables or functions. | clear(x) | unset
+  #|help(name?: name) | Documentation of a function. | help(series) |
   #|# Constants
   #|pi | π = 3.14159… | N(pi) | Pi, π
   #|E | Euler's number e = 2.71828… | N(E) | e
@@ -212,14 +214,61 @@ let doc_source : String =
   #|false | Boolean false. | 2 > 3 |
 
 ///|
+/// What each argument type in the signatures means.
+let type_source : String =
+  #|expr | Any expression, such as x^2 + sin(x).
+  #|poly | A polynomial; integers count too.
+  #|symbol | A variable name, such as x.
+  #|integer | A whole number, such as 12 or -3.
+  #|number | A real number, such as 2, 1/3, pi or 0.5.
+  #|complex | A number such as 1 + 2I; real numbers count too.
+  #|equation | An equation lhs = rhs, or an expression taken to equal 0.
+  #|condition | A comparison such as x > 0, or true or false.
+  #|vector | A list of entries, such as [1, 2, 3].
+  #|matrix | A list of rows of equal length, such as [[1, 2], [3, 4]].
+  #|list | A list, such as [a, b, c].
+  #|list of vectors | A list of vectors, such as [[1, 0], [1, 1]].
+  #|list of integers | A list of whole numbers, such as [2, 3, 5].
+  #|function | A lambda such as t -> t^2, or the name of a function.
+  #|name | The name of a function or variable.
+  #|"+" | "-" | One of these strings.
+
+///|
+/// Argument types and what they mean, in the order above.
+pub let type_docs : Array[(String, String)] = {
+  let out : Array[(String, String)] = []
+  for line in type_source.split("\n") {
+    let line = line.trim().to_owned()
+    // The description follows the last " | ": types may contain one.
+    match line.rev_find(" | ") {
+      Some(i) =>
+        out.push(
+          (
+            line.view(end_offset=i).to_owned(),
+            line.view(start_offset=i + 3).to_owned(),
+          ),
+        )
+      None => ()
+    }
+  }
+  out
+}
+
+///|
 /// Documentation of one function or constant.
 pub(all) struct FnDoc {
   name : String
   aliases : Array[String]
   group : String
-  /// e.g. "limit(f, x, a, dir?)"; just the name for constants.
+  /// With types, e.g. `limit(f: expr, x: symbol, a: expr, dir?: "+" | "-")`;
+  /// just the name for constants.
   sig : String
+  /// Without types, e.g. `limit(f, x, a, dir?)`.
+  short : String
+  /// Parameter names, `?` marking optional ones, and `...`.
   params : Array[String]
+  /// The type of each parameter ("" for `...`).
+  types : Array[String]
   desc : String
   example : String
 }
@@ -237,19 +286,44 @@ fn parse_docs() -> Array[FnDoc] {
       group = line.view(start_offset=2).to_owned()
       continue
     }
+    // A signature with parameters ends at its closing parenthesis (types
+    // such as `symbol | list` contain the field separator); a constant's at
+    // the first separator.
+    let first_sep = line.find(" | ").unwrap_or(line.length())
+    let sig_end = match (line.find("("), line.find(") | ")) {
+      (Some(p), Some(i)) if p < first_sep => i + 1
+      _ => first_sep
+    }
+    let sig = line.view(end_offset=sig_end).to_owned()
+    let rest = if sig_end + 3 <= line.length() {
+      line.view(start_offset=sig_end + 3).to_owned()
+    } else {
+      ""
+    }
     // The trailing space lets an empty last field split off.
-    let parts = (line + " ").split(" | ").map(p => p.trim().to_owned()).collect()
-    let sig = parts[0]
-    let (name, params) = match sig.find("(") {
+    let parts = [sig, ..(rest + " ").split(" | ").map(p => p.trim().to_owned())]
+    let (name, params, types) = match sig.find("(") {
       Some(i) => {
         let inner = sig.view(start_offset=i + 1, end_offset=sig.length() - 1)
-        (
-          sig.view(end_offset=i).to_owned(),
-          inner.split(", ").map(p => p.to_owned()).collect(),
-        )
+        let ps : Array[String] = []
+        let ts : Array[String] = []
+        for p in inner.split(", ") {
+          match p.find(": ") {
+            Some(k) => {
+              ps.push(p.view(end_offset=k).to_owned())
+              ts.push(p.view(start_offset=k + 2).to_owned())
+            }
+            None => {
+              ps.push(p.to_owned())
+              ts.push("")
+            }
+          }
+        }
+        (sig.view(end_offset=i).to_owned(), ps, ts)
       }
-      None => (sig, [])
+      None => (sig, [], [])
     }
+    let short = if sig.contains("(") { name + "(" + params.join(", ") + ")" } else { sig }
     let aliases = if parts.length() > 3 && !parts[3].is_empty() {
       parts[3].split(", ").map(a => a.trim().to_owned()).collect()
     } else {
@@ -260,7 +334,9 @@ fn parse_docs() -> Array[FnDoc] {
       aliases,
       group,
       sig,
+      short,
       params,
+      types,
       desc: parts[1],
       example: if parts.length() > 2 { parts[2] } else { "" },
     })
@@ -316,10 +392,50 @@ pub fn is_call_name(name : String) -> Bool {
 }
 
 ///|
+/// The types a parameter type is made of: `symbol | list` is two, while
+/// `"+" | "-"` is a single documented type.
+pub fn base_types(t : String) -> Array[String] {
+  if type_docs.iter().any(td => td.0 == t) {
+    return [t]
+  }
+  t.split(" | ").map(p => p.to_owned()).collect()
+}
+
+///|
+fn type_meaning(t : String) -> String {
+  match type_docs.search_by(td => td.0 == t) {
+    Some(k) => type_docs[k].1
+    None => ""
+  }
+}
+
+///|
 /// The text shown by help(name).
 pub fn help_text(d : FnDoc) -> String {
   let sb = StringBuilder::new()
   sb.write_string(d.sig + "\n" + d.desc)
+  // The parameters with their types, then what each type means.
+  let lines : Array[String] = []
+  let used : Array[String] = []
+  for i, p in d.params {
+    let t = d.types[i]
+    if t.is_empty() {
+      continue
+    }
+    lines.push("  " + p + ": " + t)
+    for b in base_types(t) {
+      if !used.contains(b) {
+        used.push(b)
+      }
+    }
+  }
+  if lines.length() > 0 {
+    sb.write_string("\nArguments:\n" + lines.join("\n"))
+    sb.write_string("\nTypes:")
+    for b in used {
+      sb.write_string("\n  " + b + " — " + type_meaning(b))
+    }
+  }
   if d.aliases.length() > 0 {
     sb.write_string("\nAlso: " + d.aliases.join(", "))
   }

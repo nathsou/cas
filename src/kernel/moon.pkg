@@ -15,6 +15,7 @@ options(
         "kernel_analyze",
         "kernel_complete",
         "kernel_docs",
+        "kernel_doc_types",
         "kernel_preview",
         "kernel_plot",
         "kernel_cplot",

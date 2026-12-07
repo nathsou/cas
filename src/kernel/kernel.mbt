@@ -4,7 +4,8 @@
 // kernel_reset()       -> clears every variable and function
 // kernel_analyze(src)  -> {"defs":[...], "uses":[...]} or {"error":...}
 // kernel_complete(pre) -> ["name", ...]
-// kernel_docs() -> [{name, aliases, group, sig, params, desc, example}]
+// kernel_docs() -> [{name, aliases, group, sig, short, params, types, desc, example}]
+// kernel_doc_types() -> [[type, meaning], ...]
 
 ///|
 using @expr {type Expr}
@@ -507,8 +508,8 @@ pub fn kernel_cplot(
 }
 
 ///|
-/// Documentation of every builtin: [{name, aliases, group, sig, params, desc,
-/// example}], in reference order.
+/// Documentation of every builtin: [{name, aliases, group, sig, short,
+/// params, types, desc, example}], in reference order.
 pub fn kernel_docs() -> String {
   Json::array(
     @lang.docs.map(d => {
@@ -517,11 +518,21 @@ pub fn kernel_docs() -> String {
         "aliases": Json::array(d.aliases.map(str)),
         "group": str(d.group),
         "sig": str(d.sig),
+        "short": str(d.short),
         "params": Json::array(d.params.map(str)),
+        "types": Json::array(d.types.map(str)),
         "desc": str(d.desc),
         "example": str(d.example),
       }
       Json::object(o)
     }),
+  ).stringify()
+}
+
+///|
+/// The argument types used in signatures and what they mean.
+pub fn kernel_doc_types() -> String {
+  Json::array(
+    @lang.type_docs.map(t => Json::array([str(t.0), str(t.1)])),
   ).stringify()
 }

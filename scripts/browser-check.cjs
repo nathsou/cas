@@ -45,7 +45,7 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.mouse.move(pt.x, pt.y);
   await p.waitForSelector('.hovertip');
   const tipB = await p.$eval('.hovertip', t => t.textContent);
-  assert(tipB.startsWith('eigenvals(M)') && /Eigenvalues/.test(tipB) && /Example: eigenvals/.test(tipB), 'hover shows builtin docs: ' + tipB);
+  assert(tipB.startsWith('eigenvals(M: matrix)') && /Eigenvalues/.test(tipB) && /Example: eigenvals/.test(tipB), 'hover shows builtin docs: ' + tipB);
   pt = await tokenCenter('eigenvals(M)', 'M');
   await p.mouse.move(pt.x, pt.y);
   await p.waitForFunction(() => /M = \[\[a, 1\], \[1, a\]\]/.test(document.querySelector('.hovertip')?.textContent ?? ''));
@@ -75,7 +75,7 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.keyboard.up('Control');
   await p.waitForSelector('body.help-open');
   const helpExact = await p.$eval('#help-body dt.exact', d => d.textContent);
-  assert(helpExact.startsWith('eigenvals(M)'), 'Ctrl+click on a builtin opens Help: ' + helpExact);
+  assert(helpExact.startsWith('eigenvals(M: matrix)'), 'Ctrl+click on a builtin opens Help: ' + helpExact);
   await p.click('#help-close');
   await p.fill('#help-filter', '');
   // New cell at end with completion and error.
@@ -89,15 +89,21 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   const items = await p.$$eval('.completion li b', l => l.map(x => x.textContent));
   assert(items[0] === 'factor' && items.includes('factorint') && items.includes('factorial'), 'completion lists ' + items.join(','));
   const detail = await p.$eval('.completion-detail', d => d.textContent);
-  assert(detail.startsWith('factor(e)') && /Example: factor\(x\^4 - 1\)/.test(detail), 'completion shows documentation: ' + detail);
+  assert(detail.startsWith('factor(e: expr)') && /Example: factor\(x\^4 - 1\)/.test(detail), 'completion shows documentation: ' + detail);
   await p.keyboard.press('ArrowDown');
   const detail2 = await p.$eval('.completion-detail .sig', d => d.textContent);
-  assert(detail2 !== 'factor(e)', 'detail follows the active item: ' + detail2);
+  assert(detail2 !== 'factor(e: expr)', 'detail follows the active item: ' + detail2);
   await p.keyboard.press('ArrowUp');
-  await p.keyboard.press('Tab');
-  // Signature help inside the call.
+  // The name typed in full keeps its entry and documentation.
+  await p.keyboard.type('or');
+  const full = await p.$$eval('.completion li b', l => l.map(x => x.textContent)).catch(() => []);
+  const fullDetail = await p.$eval('.completion-detail .sig', d => d.textContent).catch(() => null);
+  assert(full[0] === 'factor' && fullDetail === 'factor(e: expr)', 'full name stays listed: ' + full.join(',') + ' / ' + fullDetail);
+  await p.keyboard.type('(');
+  assert(!(await p.$('.completion')), 'an open paren closes the list');
+  // Signature help inside the call, with argument types.
   const sig1 = await p.$eval('.sighelp', d => d.textContent).catch(() => null);
-  assert(sig1 && sig1.startsWith('factor(e)'), 'signature help: ' + sig1);
+  assert(sig1 && sig1.startsWith('factor(e: expr)') && /expr — Any expression/.test(sig1), 'signature help: ' + sig1);
   await p.keyboard.type('x^2 - 4');
   const val = await p.$eval('.cell.focused textarea', t => t.value);
   assert(val === 'factor(x^2 - 4)', 'completion + auto-paren: ' + val);
@@ -108,10 +114,10 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   // Active parameter, user-defined functions, Enter, F1 and the help search.
   await p.keyboard.type('series(sin(x), x, ');
   const active = await p.$eval('.sighelp em', e => e.textContent).catch(() => null);
-  assert(active === 'a?', 'active parameter of series: ' + active);
+  assert(active === 'a?: expr', 'active parameter of series: ' + active);
   await p.keyboard.type('0, [1, ');
   const active2 = await p.$eval('.sighelp em', e => e.textContent).catch(() => null);
-  assert(active2 === 'n?', 'active parameter after a nested list: ' + active2);
+  assert(active2 === 'n?: integer', 'active parameter after a nested list: ' + active2);
   await p.keyboard.press('Control+a');
   await p.keyboard.press('Backspace');
   assert(!(await p.$('.sighelp')), 'signature help hides outside calls');
@@ -135,10 +141,10 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.keyboard.press('F1');
   await p.waitForSelector('body.help-open');
   const exact = await p.$eval('#help-body dt.exact', d => d.textContent);
-  assert(exact.startsWith('integrate(f, x, a?, b?)'), 'F1 shows integrate: ' + exact);
+  assert(exact.startsWith('integrate(f: expr, x: symbol, a?: expr, b?: expr)'), 'F1 shows integrate: ' + exact);
   await p.fill('#help-filter', 'eigen');
   const found = await p.$$eval('#help-body dt .sig', l => l.map(x => x.textContent));
-  assert(found.includes('eigenvals(M)') && found.includes('neigenvals(M)'), 'help search: ' + found.join(', '));
+  assert(found.includes('eigenvals(M: matrix)') && found.includes('neigenvals(M: matrix)'), 'help search: ' + found.join(', '));
   await p.click('#help-close');
   await (await p.$$('.cell.code textarea')).pop().click();
   await p.keyboard.press('Control+a');
