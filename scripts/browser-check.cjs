@@ -39,12 +39,21 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await (await last.$('textarea')).click();
   await p.keyboard.press('Alt+Enter');
   await idle();
+  // Suggestions appear while typing, with documentation of the active one.
   await p.keyboard.type('fact');
-  await p.keyboard.press('Tab');
   await p.waitForSelector('.completion');
   const items = await p.$$eval('.completion li b', l => l.map(x => x.textContent));
-  assert(items.includes('factor') && items.includes('factorint'), 'completion lists ' + items.join(','));
-  await p.keyboard.press('Enter');
+  assert(items[0] === 'factor' && items.includes('factorint') && items.includes('factorial'), 'completion lists ' + items.join(','));
+  const detail = await p.$eval('.completion-detail', d => d.textContent);
+  assert(detail.startsWith('factor(e)') && /Example: factor\(x\^4 - 1\)/.test(detail), 'completion shows documentation: ' + detail);
+  await p.keyboard.press('ArrowDown');
+  const detail2 = await p.$eval('.completion-detail .sig', d => d.textContent);
+  assert(detail2 !== 'factor(e)', 'detail follows the active item: ' + detail2);
+  await p.keyboard.press('ArrowUp');
+  await p.keyboard.press('Tab');
+  // Signature help inside the call.
+  const sig1 = await p.$eval('.sighelp', d => d.textContent).catch(() => null);
+  assert(sig1 && sig1.startsWith('factor(e)'), 'signature help: ' + sig1);
   await p.keyboard.type('x^2 - 4');
   const val = await p.$eval('.cell.focused textarea', t => t.value);
   assert(val === 'factor(x^2 - 4)', 'completion + auto-paren: ' + val);
@@ -52,6 +61,44 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await idle();
   const out = await p.$$eval('.cell.code', cs => cs.map(c => c.querySelector('.as-text')?.textContent).filter(Boolean));
   assert(out.includes('(x - 2)*(x + 2)'), 'factor result');
+  // Active parameter, user-defined functions, Enter, F1 and the help search.
+  await p.keyboard.type('series(sin(x), x, ');
+  const active = await p.$eval('.sighelp em', e => e.textContent).catch(() => null);
+  assert(active === 'a?', 'active parameter of series: ' + active);
+  await p.keyboard.type('0, [1, ');
+  const active2 = await p.$eval('.sighelp em', e => e.textContent).catch(() => null);
+  assert(active2 === 'n?', 'active parameter after a nested list: ' + active2);
+  await p.keyboard.press('Control+a');
+  await p.keyboard.press('Backspace');
+  assert(!(await p.$('.sighelp')), 'signature help hides outside calls');
+  await p.keyboard.type('mypoly(t, u) = t^2 + u\nmyp');
+  await p.waitForSelector('.completion');
+  const mine = await p.$eval('.completion li', l => l.textContent);
+  assert(mine.startsWith('mypoly(t, u)') && /yours/.test(mine), 'user functions complete: ' + mine);
+  await p.keyboard.press('Tab');
+  const sig2 = await p.$eval('.sighelp', d => d.textContent).catch(() => null);
+  assert(sig2 && sig2.startsWith('mypoly(t, u)'), 'signature of a user function: ' + sig2);
+  // A list that opened by itself leaves Enter to the editor.
+  await p.keyboard.press('Control+a');
+  await p.keyboard.type('ex');
+  await p.waitForSelector('.completion');
+  await p.keyboard.press('Enter');
+  const nl = await p.$eval('.cell.focused textarea', t => t.value);
+  assert(nl === 'ex\n' && !(await p.$('.completion')), 'Enter inserts a newline: ' + JSON.stringify(nl));
+  // F1 opens the documentation of the function under the caret.
+  await p.keyboard.press('Control+a');
+  await p.keyboard.type('integrate(x, x');
+  await p.keyboard.press('F1');
+  await p.waitForSelector('body.help-open');
+  const exact = await p.$eval('#help-body dt.exact', d => d.textContent);
+  assert(exact.startsWith('integrate(f, x, a?, b?)'), 'F1 shows integrate: ' + exact);
+  await p.fill('#help-filter', 'eigen');
+  const found = await p.$$eval('#help-body dt .sig', l => l.map(x => x.textContent));
+  assert(found.includes('eigenvals(M)') && found.includes('neigenvals(M)'), 'help search: ' + found.join(', '));
+  await p.click('#help-close');
+  await (await p.$$('.cell.code textarea')).pop().click();
+  await p.keyboard.press('Control+a');
+  await p.keyboard.press('Backspace');
   await p.keyboard.type('1 + (2');
   await p.keyboard.press('Delete');
   await p.keyboard.press('Shift+Enter');

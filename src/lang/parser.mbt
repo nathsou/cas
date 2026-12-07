@@ -489,7 +489,7 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
       let paren = self.toks[self.pos]
       let adjacent = paren.line == id_tok.line &&
         paren.col == id_tok.col + name.to_array().length()
-      if self.is_op("(") && (adjacent || builtin_names.contains(name)) {
+      if self.is_op("(") && (adjacent || is_call_name(name)) {
         self.advance() |> ignore
         ACall(name, self.parse_args(")"))
       } else {

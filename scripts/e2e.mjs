@@ -1,6 +1,7 @@
 // End-to-end checks of the compiled kernel (node scripts/e2e.mjs).
 // Each case runs in a fresh session; the last output's text must match.
 import * as K from '../web/kernel.js';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const cases = [
   ["expand((x+1)^3)", "x^3 + 3*x^2 + 3*x + 1"],
@@ -95,6 +96,9 @@ const cases = [
   ["sum(1/k^2, k, 1, oo)", "pi^2/6"],
   ["limit((1 + 1/n)^n, n, oo)", "e"],
   ["eigenvals([[2, 1], [1, 2]])", "[3, 1]"],
+  ["pi (x + 1)", "pi*(x + 1)"],
+  ["tau (x + 1)", "tau*(x + 1)"],
+  ["sin (pi/2)", "1"],
   // number theory
   ["primepi(10^9)", "50847534"],
   ["prime(10^6)", "15485863"],
@@ -195,6 +199,44 @@ const an = JSON.parse(K.kernel_analyze('a = b + c\ng(t) = t + a\nseq(k, k, 1, n)
 if (JSON.stringify(an) !== JSON.stringify({ defs: ['a', 'g'], uses: ['b', 'c', 'a', 'seq', 'n'] })) { failed++; console.log('FAIL analyze', JSON.stringify(an)); }
 if (!JSON.parse(K.kernel_complete('fact')).includes('factor')) { failed++; console.log('FAIL complete'); }
 
-const total = cases.length + errors.length + 4;
+// Documentation coverage: every name the evaluator dispatches on is documented
+// and completable, every documented name exists, and every example runs.
+const docs = JSON.parse(K.kernel_docs());
+const documented = new Map();
+for (const d of docs) for (const n of [d.name, ...d.aliases]) documented.set(n, d);
+const srcNames = new Set();
+const srcDir = new URL('../src/lang/', import.meta.url);
+for (const f of readdirSync(srcDir)) {
+  if (!/^(builtins.*|eval)\.mbt$/.test(f)) continue;
+  for (const line of readFileSync(new URL(f, srcDir), 'utf8').split('\n')) {
+    // Heads of match arms: "a" | "b" =>, possibly spread over several lines.
+    if (/^\s{4,8}(\| )?"[^"\s]+"( \| "[^"\s]+")*( \|)?( if .*)?( =>.*)?$/.test(line)) {
+      for (const m of line.matchAll(/"([^"\s]+)"/g)) if (/^[\p{L}_∞]/u.test(m[1])) srcNames.add(m[1]);
+    }
+  }
+}
+const internal = new Set(['x']); // not a builtin: a symbol in a helper's match
+const viaExpr = new Set(['binomial', 'atan2']); // evaluated by the expr package
+let docFails = 0;
+for (const n of srcNames) {
+  if (internal.has(n)) continue;
+  if (!documented.has(n)) { docFails++; console.log(`FAIL undocumented builtin ${n}`); }
+}
+const completions = new Set(JSON.parse(K.kernel_complete('')));
+for (const n of documented.keys()) {
+  if (!srcNames.has(n) && !viaExpr.has(n)) { docFails++; console.log(`FAIL documented but unknown: ${n}`); }
+  if (!completions.has(n)) { docFails++; console.log(`FAIL not completable: ${n}`); }
+}
+for (const d of docs) {
+  K.kernel_reset();
+  const res = JSON.parse(K.kernel_eval(d.example));
+  if (!res.ok) { docFails++; console.log(`FAIL example of ${d.name}: ${d.example}: ${res.error.message}`); }
+  const help = JSON.parse(K.kernel_eval(`help(${d.name})`));
+  if (!help.ok || !help.outputs[0].text.startsWith(d.sig)) { docFails++; console.log(`FAIL help(${d.name})`); }
+}
+if (docFails) failed++;
+console.log(`documentation: ${docs.length} entries, ${documented.size} names, ${srcNames.size - internal.size} builtins in the evaluator`);
+
+const total = cases.length + errors.length + 5;
 console.log(`${total - failed}/${total} passed in ${Math.round(performance.now() - t0)} ms`);
 process.exit(failed ? 1 : 0);

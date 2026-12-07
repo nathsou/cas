@@ -4,7 +4,7 @@
 
 import * as K from './kernel.js';
 import { Plot, ComplexPlot } from './plot.js';
-import { DOCS } from './docs.js';
+import { LANGUAGE } from './docs.js';
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, attrs = {}, ...kids) => {
@@ -94,8 +94,12 @@ function newCell(type = 'code', src = '') {
 // ---------------------------------------------------------------------------
 // Syntax highlighting for the editor overlay
 
-const BUILTINS = new Set(JSON.parse(K.kernel_complete('')));
-const CONSTANTS = new Set(['pi', 'E', 'e', 'I', 'oo', 'inf', 'true', 'false']);
+// Reference documentation of every builtin, from the kernel.
+const FN_DOCS = JSON.parse(K.kernel_docs());
+const docFor = new Map();
+for (const d of FN_DOCS) for (const n of [d.name, ...d.aliases]) docFor.set(n, d);
+const BUILTINS = new Set(docFor.keys());
+const CONSTANTS = new Set(FN_DOCS.filter((d) => d.group === 'Constants').flatMap((d) => [d.name, ...d.aliases]));
 const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|==|!=|<=|>=|\*\*|[-+*/^=<>!'(),;[\]])/g;
 
 function highlight(src, caret = -1) {
@@ -220,12 +224,22 @@ function buildCell(cell) {
     schedulePreview(cell);
     save();
   };
-  ta.addEventListener('input', () => { sync(); closeCompletion(); markStale(cell); });
+  ta.addEventListener('input', (e) => {
+    sync();
+    markStale(cell);
+    // Suggest names while typing; deleting or pasting closes the list.
+    const word = cell.type === 'code' && e.inputType === 'insertText' && wordBefore(ta);
+    if (word && word.length >= 2 && !/^\d/.test(word)) openCompletion(cell, word, true);
+    else closeCompletion();
+    updateSignature(cell);
+  });
+  for (const ev of ['click', 'keyup']) ta.addEventListener(ev, (e) => { if (!(e.key && /^(Arrow(Up|Down)|Enter|Tab|Escape)$/.test(e.key) && completion)) updateSignature(cell); });
   ta.addEventListener('keydown', (e) => onKey(e, cell));
   ta.addEventListener('focus', () => { state.focused = cell; cell.el.classList.add('focused'); });
   ta.addEventListener('blur', () => {
     cell.el.classList.remove('focused');
     setTimeout(closeCompletion, 150);
+    hideSignature();
     if (cell.type === 'text' && cell.src.trim()) { cell.editing = false; renderCell(cell); }
   });
   hl.innerHTML = highlight(cell.src);
@@ -473,8 +487,12 @@ function onKey(e, cell) {
   const ta = cell.ta;
   if (completion && completion.cell === cell) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveCompletion(e.key === 'ArrowDown' ? 1 : -1); return; }
-    if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); acceptCompletion(); return; }
+    // A list that opened by itself takes Enter only once the user moved in it.
+    if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey && (!completion.auto || completion.moved))) {
+      e.preventDefault(); acceptCompletion(); return;
+    }
     if (e.key === 'Escape') { e.preventDefault(); closeCompletion(); return; }
+    if (e.key === 'Enter') closeCompletion();
   }
   const i = indexOf(cell);
   if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) {
@@ -487,18 +505,29 @@ function onKey(e, cell) {
   }
   if (e.key === 'Tab' && !e.shiftKey) {
     e.preventDefault();
-    const word = ta.value.slice(0, ta.selectionStart).match(/[A-Za-z_][A-Za-z0-9_]*$/);
-    if (word && cell.type === 'code') openCompletion(cell, word[0]);
+    const word = wordBefore(ta);
+    if (word && cell.type === 'code') openCompletion(cell, word);
     else insertText(ta, '  ');
+    return;
+  }
+  if (e.key === 'F1') {
+    // Documentation of the name under the caret, or of the enclosing call.
+    e.preventDefault();
+    const v = ta.value, p = ta.selectionStart;
+    const word = (v.slice(0, p).match(/[A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*$/)?.[0] ?? '') + (v.slice(p).match(/^[\wͰ-Ͽ]*/)?.[0] ?? '');
+    const name = docFor.has(word) ? word : enclosingCall(v, p)?.name;
+    showHelp(name && docFor.has(name) ? docFor.get(name).name : word);
     return;
   }
   if (e.key === ' ' && e.ctrlKey) {
     e.preventDefault();
-    const word = ta.value.slice(0, ta.selectionStart).match(/[A-Za-z_][A-Za-z0-9_]*$/);
-    openCompletion(cell, word ? word[0] : '');
+    openCompletion(cell, wordBefore(ta) || '');
     return;
   }
-  if (e.key === 'Escape') { ta.blur(); return; }
+  if (e.key === 'Escape') {
+    if (signature) { hideSignature(); return; }
+    ta.blur(); return;
+  }
   if (e.key === 'ArrowUp' && lineInfo(ta).first && ta.selectionStart === ta.selectionEnd && i > 0) {
     e.preventDefault(); focusCell(state.cells[i - 1], true); return;
   }
@@ -527,57 +556,179 @@ function insertText(ta, text, caretOffset = text.length) {
 }
 
 // ---------------------------------------------------------------------------
-// Completion popup
+// Completion and signature help
 
 let completion = null;
-const docFor = new Map();
-for (const [, items] of DOCS) for (const [sig, desc] of items) {
-  const m = sig.match(/^([A-Za-z_]\w*)\(/);
-  if (m && !docFor.has(m[1])) docFor.set(m[1], { sig, desc });
+let signature = null;
+let showHelp = () => {};
+
+function wordBefore(ta) {
+  const m = ta.value.slice(0, ta.selectionStart).match(/[A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*$/);
+  return m ? m[0] : '';
 }
 
-async function openCompletion(cell, prefix) {
-  const names = await kernel.call('complete', { src: prefix });
-  if (!Array.isArray(names) || names.length === 0) return;
-  if (names.length === 1) { insertCompletion(cell, prefix, names[0]); return; }
-  closeCompletion();
-  // Locate the caret through a marker in the highlight overlay.
+// Names defined in the notebook: functions with their parameters, variables.
+function userDefinitions() {
+  const out = new Map();
+  for (const c of state.cells) {
+    if (c.type !== 'code') continue;
+    for (const m of c.src.matchAll(/^[ \t]*([A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*)[ \t]*(?:\(([^()]*)\))?[ \t]*:?=(?!=)/gm)) {
+      const name = m[1];
+      const params = m[2] != null ? m[2].split(',').map((p) => p.trim()).filter(Boolean) : null;
+      out.set(name, params
+        ? { name, sig: `${name}(${params.join(', ')})`, params, desc: 'Defined in this notebook.', user: true, fn: true }
+        : { name, sig: name, params: [], desc: 'Variable defined in this notebook.', user: true, fn: false });
+    }
+  }
+  return out;
+}
+
+function candidates(prefix) {
+  const user = userDefinitions();
+  const all = [...user.values()];
+  for (const [n, d] of docFor) if (!user.has(n)) all.push({ ...d, name: n, alias: n !== d.name ? d.name : null, fn: d.group !== 'Constants' });
+  const lower = prefix.toLowerCase();
+  const rank = (c) => {
+    if (c.name.startsWith(prefix)) return 0;
+    if (c.name.toLowerCase().startsWith(lower)) return 1;
+    // Also match inside names (eig → neigenvals) and words of names (val → eigenvals).
+    if (lower.length >= 2 && c.name.toLowerCase().includes(lower)) return 2;
+    return -1;
+  };
+  return all
+    .map((c) => ({ c, r: rank(c) }))
+    .filter(({ c, r }) => r >= 0 && c.name !== prefix)
+    // User names first, then canonical names before aliases, then shorter names.
+    .sort((a, b) => a.r - b.r || (b.c.user ? 1 : 0) - (a.c.user ? 1 : 0) || (a.c.alias ? 1 : 0) - (b.c.alias ? 1 : 0) || a.c.name.length - b.c.name.length || a.c.name.localeCompare(b.c.name))
+    .map(({ c }) => c);
+}
+
+function caretRect(cell) {
   cell.hl.innerHTML = highlight(cell.ta.value, cell.ta.selectionStart);
-  const mark = $('.caret-mark', cell.hl).getBoundingClientRect();
+  const r = $('.caret-mark', cell.hl).getBoundingClientRect();
   cell.hl.innerHTML = highlight(cell.ta.value);
-  const list = h('ul', { class: 'completion', role: 'listbox' });
-  names.slice(0, 50).forEach((n, k) => {
-    const d = docFor.get(n);
-    list.append(h('li', { role: 'option', 'data-name': n, class: k === 0 ? 'active' : '', onmousedown: (e) => { e.preventDefault(); completion.index = k; acceptCompletion(); } },
-      h('b', {}, n), d ? h('span', {}, d.desc) : null));
+  return r;
+}
+
+function openCompletion(cell, prefix, auto = false) {
+  const items = candidates(prefix).slice(0, 60);
+  closeCompletion();
+  if (items.length === 0) return;
+  if (items.length === 1 && !auto) { insertCompletion(cell, prefix, items[0]); return; }
+  const mark = caretRect(cell);
+  const list = h('ul', { class: 'completion-list', role: 'listbox', id: `completion-${cell.id}` });
+  items.forEach((c, k) => {
+    const params = c.fn && c.params.length ? `(${c.params.join(', ')})` : c.fn ? '()' : '';
+    list.append(h('li', { role: 'option', class: k === 0 ? 'active' : '', 'aria-selected': k === 0 ? 'true' : 'false',
+      onmousedown: (e) => { e.preventDefault(); completion.index = k; acceptCompletion(); },
+      onmousemove: () => { if (completion.index !== k) { completion.index = k; showActive(); } } },
+    h('b', {}, c.name), h('code', {}, params),
+    h('span', { class: 'kind' }, c.user ? 'yours' : c.alias ? `→ ${c.alias}` : c.group)));
   });
-  list.style.left = `${mark.left + window.scrollX}px`;
-  list.style.top = `${mark.bottom + window.scrollY + 4}px`;
-  document.body.append(list);
-  completion = { cell, prefix, names: names.slice(0, 50), index: 0, el: list };
+  const detail = h('div', { class: 'completion-detail' });
+  const box = h('div', { class: 'completion' }, list, detail);
+  box.style.left = `${Math.max(8, Math.min(mark.left + window.scrollX, window.scrollX + innerWidth - 480))}px`;
+  box.style.top = `${mark.bottom + window.scrollY + 4}px`;
+  document.body.append(box);
+  completion = { cell, prefix, items, index: 0, el: box, list, detail, auto, moved: false };
+  cell.ta.setAttribute('aria-controls', list.id);
+  showActive();
+}
+
+function docDetail(c) {
+  const kids = [h('div', { class: 'sig' }, c.sig), h('div', {}, c.desc)];
+  if (c.aliases?.length) kids.push(h('div', { class: 'muted' }, `Also: ${c.aliases.join(', ')}`));
+  if (c.example) kids.push(h('div', { class: 'muted' }, 'Example: ', h('code', {}, c.example)));
+  return kids;
+}
+
+function showActive() {
+  const c = completion;
+  [...c.list.children].forEach((li, k) => {
+    li.classList.toggle('active', k === c.index);
+    li.setAttribute('aria-selected', k === c.index ? 'true' : 'false');
+  });
+  c.list.children[c.index].scrollIntoView({ block: 'nearest' });
+  c.detail.replaceChildren(...docDetail(c.items[c.index]));
 }
 
 function moveCompletion(d) {
   const c = completion;
-  c.index = (c.index + d + c.names.length) % c.names.length;
-  [...c.el.children].forEach((li, k) => li.classList.toggle('active', k === c.index));
-  c.el.children[c.index].scrollIntoView({ block: 'nearest' });
+  c.index = (c.index + d + c.items.length) % c.items.length;
+  c.moved = true;
+  showActive();
 }
 
 function acceptCompletion() {
   const c = completion;
   closeCompletion();
-  insertCompletion(c.cell, c.prefix, c.names[c.index]);
+  insertCompletion(c.cell, c.prefix, c.items[c.index]);
 }
 
-function insertCompletion(cell, prefix, name) {
+function insertCompletion(cell, prefix, item) {
   const ta = cell.ta;
-  const isFn = docFor.has(name) && ta.value[ta.selectionStart] !== '(';
-  insertText(ta, name.slice(prefix.length) + (isFn ? '()' : ''), name.length - prefix.length + (isFn ? 1 : 0));
+  const isFn = item.fn && ta.value[ta.selectionStart] !== '(';
+  // Replace the typed prefix (it may differ in case from the name).
+  ta.setSelectionRange(ta.selectionStart - prefix.length, ta.selectionStart);
+  insertText(ta, item.name + (isFn ? '()' : ''), item.name.length + (isFn ? 1 : 0));
+  updateSignature(cell);
 }
 
 function closeCompletion() {
-  if (completion) { completion.el.remove(); completion = null; }
+  if (completion) {
+    completion.cell.ta.removeAttribute('aria-controls');
+    completion.el.remove();
+    completion = null;
+  }
+}
+
+// The call around the caret: its name and the index of the argument being typed.
+function enclosingCall(src, caret) {
+  let depth = 0, arg = 0;
+  for (let i = caret - 1; i >= 0 && caret - i < 4000; i--) {
+    const ch = src[i];
+    if (ch === ')' || ch === ']') depth++;
+    else if (ch === '(' || ch === '[') {
+      if (depth > 0) { depth--; continue; }
+      if (ch === '[') { arg = 0; continue; } // inside a list argument
+      const m = src.slice(0, i).match(/([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)(\s*)$/);
+      if (!m) { arg = 0; continue; } // a parenthesized group
+      return { name: m[1], arg };
+    } else if (ch === ',' && depth === 0) arg++;
+    else if (ch === '\n' && depth === 0 && /^\s*#/.test(src.slice(i + 1))) break;
+  }
+  return null;
+}
+
+function updateSignature(cell) {
+  const ta = cell.ta;
+  if (cell.type !== 'code' || document.activeElement !== ta || ta.selectionStart !== ta.selectionEnd) { hideSignature(); return; }
+  const call = enclosingCall(ta.value, ta.selectionStart);
+  const user = call && userDefinitions().get(call.name);
+  const d = call && (user?.fn ? user : docFor.get(call.name));
+  if (!d || !d.params?.length && d.group === 'Constants') { hideSignature(); return; }
+  // Which parameter is active: a trailing "..." repeats the one before it.
+  const ps = d.params;
+  let active = call.arg;
+  if (ps.at(-1) === '...' && active >= ps.length - 1) active = ps.length - 2;
+  const sig = h('div', { class: 'sig' }, h('b', {}, call.name), '(');
+  ps.forEach((p, k) => {
+    if (k) sig.append(', ');
+    sig.append(k === active ? h('em', {}, p) : p);
+  });
+  sig.append(')');
+  const el = signature?.el ?? h('div', { class: 'sighelp', role: 'tooltip' });
+  el.replaceChildren(sig, h('div', { class: 'desc' }, d.desc));
+  if (!signature) document.body.append(el);
+  const mark = caretRect(cell);
+  const lineTop = mark.top + window.scrollY;
+  el.style.left = `${Math.max(8, Math.min(mark.left + window.scrollX - 12, window.scrollX + innerWidth - el.offsetWidth - 8))}px`;
+  el.style.top = `${lineTop - el.offsetHeight - 6}px`;
+  signature = { cell, el };
+}
+
+function hideSignature() {
+  if (signature) { signature.el.remove(); signature = null; }
 }
 
 // ---------------------------------------------------------------------------
@@ -662,31 +813,55 @@ function toast(msg, action, fn) {
 function buildHelp() {
   const panel = $('#help-body');
   const filter = $('#help-filter');
+  const groups = [];
+  for (const d of FN_DOCS) {
+    let g = groups.find((x) => x.name === d.group);
+    if (!g) groups.push(g = { name: d.group, items: [] });
+    g.items.push(d);
+  }
+  const example = (src) => h('code', { class: 'example', title: 'Run in a new cell', onclick: () => tryExample(src) }, src);
   const render = () => {
     const q = filter.value.trim().toLowerCase();
+    const hit = (...texts) => !q || texts.some((t) => t.toLowerCase().includes(q));
     panel.replaceChildren();
-    for (const [group, items] of DOCS) {
-      const shown = items.filter(([s, d]) => !q || s.toLowerCase().includes(q) || d.toLowerCase().includes(q));
+    const lang = LANGUAGE.filter(([src, desc]) => hit(src, desc));
+    if (lang.length) {
+      panel.append(h('h3', {}, 'Language'));
+      panel.append(h('dl', {}, lang.flatMap(([src, desc]) => [h('dt', {}, example(src)), h('dd', {}, desc)])));
+    }
+    // An exact name match comes first.
+    const exact = q && docFor.get(filter.value.trim());
+    for (const g of groups) {
+      const shown = g.items.filter((d) => hit(d.name, d.desc, d.group, ...d.aliases));
       if (!shown.length) continue;
-      panel.append(h('h3', {}, group));
+      panel.append(h('h3', {}, g.name));
       const dl = h('dl');
-      for (const [sig, desc] of shown) {
-        dl.append(
-          h('dt', {}, h('code', { title: 'Insert into a new cell', onclick: () => tryExample(sig) }, sig)),
-          h('dd', {}, desc));
+      for (const d of shown) {
+        const dt = h('dt', { id: `doc-${d.name}`, class: d === exact ? 'exact' : '' }, h('span', { class: 'sig' }, d.sig));
+        if (d.aliases.length) dt.append(h('span', { class: 'aliases' }, ` also ${d.aliases.join(', ')}`));
+        dl.append(dt, h('dd', {}, d.desc, d.example ? h('div', {}, example(d.example)) : null));
       }
       panel.append(dl);
     }
+    if (exact) $(`#doc-${CSS.escape(exact.name)}`, panel)?.scrollIntoView({ block: 'nearest' });
+    if (!panel.children.length) panel.append(h('p', { class: 'help-note' }, 'No function matches.'));
+    else if (!q) panel.append(keys);
   };
-  filter.addEventListener('input', render);
-  render();
-  panel.append(h('h3', {}, 'Keys'), h('dl', {},
+  const keys = h('div', {}, h('h3', {}, 'Keys'), h('dl', {},
     h('dt', {}, 'Shift+Enter'), h('dd', {}, 'Run the cell and go to the next one.'),
     h('dt', {}, 'Ctrl+Enter'), h('dd', {}, 'Run the cell and stay.'),
     h('dt', {}, 'Alt+Enter'), h('dd', {}, 'Run and insert a cell below.'),
-    h('dt', {}, 'Tab / Ctrl+Space'), h('dd', {}, 'Complete a name.'),
+    h('dt', {}, 'Tab / Ctrl+Space'), h('dd', {}, 'Complete a name; suggestions also appear as you type.'),
+    h('dt', {}, 'F1'), h('dd', {}, 'Show the documentation of the function under the caret.'),
     h('dt', {}, '↑ / ↓ at the edges'), h('dd', {}, 'Move between cells.'),
-    h('dt', {}, 'Esc'), h('dd', {}, 'Leave the editor.')));
+    h('dt', {}, 'Esc'), h('dd', {}, 'Close a popup, then leave the editor.')));
+  filter.addEventListener('input', render);
+  render();
+  return (name) => {
+    filter.value = name;
+    render();
+    document.body.classList.add('help-open');
+  };
 }
 
 function tryExample(sig) {
@@ -780,7 +955,7 @@ async function init() {
     if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); toast('Saved in this browser'); }
     if (e.key === 'Escape' && document.body.classList.contains('help-open')) document.body.classList.remove('help-open');
   });
-  buildHelp();
+  showHelp = buildHelp();
 
   let doc = null;
   const m = location.hash.match(/^#nb=(.+)$/);

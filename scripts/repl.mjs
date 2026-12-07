@@ -43,7 +43,7 @@ if (!process.stdin.isTTY) {
   process.stdin.on('data', (d) => (input += d));
   process.stdin.on('end', () => process.exit(run(input) ? 0 : 1));
 } else {
-  console.log(c('1', 'CAS') + ' — type an expression, :help for commands, :quit to leave.');
+  console.log(c('1', 'CAS') + ' — type an expression, ?name for help on a function, :help for commands, :quit to leave.');
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: c('36', '› '),
     completer: (line) => {
       const m = line.match(/[A-Za-z_]\w*$/);
@@ -56,10 +56,12 @@ if (!process.stdin.isTTY) {
     if (!buffer) {
       const cmd = line.trim();
       if (cmd === ':quit' || cmd === ':q') { rl.close(); return; }
+      if (/^\?\s*[\wπ∞]*$/.test(cmd)) { run(`help(${cmd.slice(1).trim()})`); rl.prompt(); return; }
       if (cmd === ':reset') { K.kernel_reset(); console.log('cleared'); rl.prompt(); return; }
       if (cmd === ':latex') { showLatex = !showLatex; console.log(`latex output ${showLatex ? 'on' : 'off'}`); rl.prompt(); return; }
       if (cmd === ':help') {
         console.log(':reset clear all variables · :latex toggle LaTeX output · :quit leave\n' +
+          'help(name) or ?name describes a function; help() lists them all.\n' +
           'End a line with \\ to continue it on the next line. Tab completes names.');
         rl.prompt(); return;
       }

@@ -42,7 +42,9 @@ The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input. The
 ## The notebook
 
 - **Shift+Enter** runs a cell and moves to the next one. **Ctrl+Enter** runs it and stays. **Alt+Enter** runs it and inserts a new cell below.
-- **Tab** or **Ctrl+Space** completes function and variable names.
+- **Completion.** Suggestions appear as you type, or with **Tab** and **Ctrl+Space**. They cover every builtin, its aliases, and the functions and variables defined in the notebook, and they show the signature, description and an example of the selected function. Tab accepts a suggestion. Enter does too, once you have moved through the list with the arrow keys.
+- **Signature help.** Inside a call, a tooltip shows the function's parameters and highlights the one you are typing.
+- **Documentation.** **F1** opens the Help panel at the function under the caret. The panel documents every function, with a search box and examples that run in a new cell. `help(name)` prints the same entry in a cell, and `help()` lists all functions by topic.
 - **Reactive updates.** When you re-run a cell that assigns a variable, the cells that use that variable re-run too. You can turn this off with *Auto-update*.
 - **Stop** ends a long computation by restarting the worker. The cells that ran before it are then replayed to restore your variables.
 - Click a result to see it as plain text. Hover over a result to copy it as text or LaTeX.
@@ -83,7 +85,7 @@ Matrices are lists of rows, and `M[i, j]` (or `M[i][j]`) is an entry, counting f
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
 | Other | `if` `latex` `clear` |
 
-The notebook's **Help** panel describes each function with an example you can run.
+Every function is documented in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the notebook's **Help** panel, `help(name)` and the REPL's `?name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
 
 ## How it works
 

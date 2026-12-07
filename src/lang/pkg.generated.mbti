@@ -14,6 +14,14 @@ pub fn binop(String, @expr.Expr, @expr.Expr) -> @expr.Expr raise EvalError
 
 pub let builtin_names : Array[String]
 
+pub let docs : Array[FnDoc]
+
+pub fn find_doc(String) -> FnDoc?
+
+pub fn help_text(FnDoc) -> String
+
+pub fn is_call_name(String) -> Bool
+
 pub fn parse_program(String) -> Array[Stmt] raise LangError
 
 pub fn tokenize(String) -> Array[Token] raise LangError
@@ -39,6 +47,16 @@ pub(all) enum Ast {
   APostfix(String, Ast)
   AIndex(Ast, Ast)
   ALambda(Array[String], Ast)
+}
+
+pub(all) struct FnDoc {
+  name : String
+  aliases : Array[String]
+  group : String
+  sig : String
+  params : Array[String]
+  desc : String
+  example : String
 }
 
 pub(all) enum Outcome {

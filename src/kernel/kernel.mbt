@@ -4,6 +4,7 @@
 // kernel_reset()       -> clears every variable and function
 // kernel_analyze(src)  -> {"defs":[...], "uses":[...]} or {"error":...}
 // kernel_complete(pre) -> ["name", ...]
+// kernel_docs() -> [{name, aliases, group, sig, params, desc, example}]
 
 ///|
 using @expr {type Expr}
@@ -503,4 +504,24 @@ pub fn kernel_cplot(
       ({ "error": str(msg) } : Json).stringify()
     e => ({ "error": str("internal error: \{e}") } : Json).stringify()
   }
+}
+
+///|
+/// Documentation of every builtin: [{name, aliases, group, sig, params, desc,
+/// example}], in reference order.
+pub fn kernel_docs() -> String {
+  Json::array(
+    @lang.docs.map(d => {
+      let o : Map[String, Json] = {
+        "name": str(d.name),
+        "aliases": Json::array(d.aliases.map(str)),
+        "group": str(d.group),
+        "sig": str(d.sig),
+        "params": Json::array(d.params.map(str)),
+        "desc": str(d.desc),
+        "example": str(d.example),
+      }
+      Json::object(o)
+    }),
+  ).stringify()
 }

@@ -231,6 +231,44 @@ fn Session::lazy_builtin(
     return None
   }
   match name {
+    "help" => {
+      if args.length() == 0 {
+        let groups : Array[String] = []
+        for d in docs {
+          if !groups.contains(d.group) {
+            groups.push(d.group)
+          }
+        }
+        let sb = StringBuilder::new()
+        sb.write_string("help(name) describes a function. Functions by topic:")
+        for g in groups {
+          let names = docs.filter(d => d.group == g).map(d => d.name)
+          sb.write_string("\n\n" + g + ": " + names.join(", "))
+        }
+        return Some(Str(sb.to_string()))
+      }
+      if args.length() != 1 {
+        raise EvalError("help expects one name, as in help(series)")
+      }
+      let n = match args[0] {
+        AIdent(n) => n
+        AStr(n) => n
+        ACall(n, _) => n
+        _ => raise EvalError("help expects a function name, as in help(series)")
+      }
+      match self.funcs.get(n) {
+        Some((ps, _)) =>
+          return Some(Str("\{n}(\{ps.join(", ")}) is a function you defined."))
+        None => ()
+      }
+      match find_doc(n) {
+        Some(d) => Some(Str(help_text(d)))
+        None =>
+          raise EvalError(
+            "no function named '\{n}'; help() lists them all",
+          )
+      }
+    }
     "clear" | "unset" => {
       let names : Array[Expr] = []
       for a in args {

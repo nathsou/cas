@@ -14,6 +14,7 @@ options(
         "kernel_reset",
         "kernel_analyze",
         "kernel_complete",
+        "kernel_docs",
         "kernel_preview",
         "kernel_plot",
         "kernel_cplot",
