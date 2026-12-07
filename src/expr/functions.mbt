@@ -194,8 +194,6 @@ fn float_fn(name : String, x : Double) -> Expr? {
         add([Float(@math.ln(-x)), mul([Float(3.141592653589793), imag])]),
       )
     "abs" => x.abs()
-    "floor" => x.floor()
-    "ceil" => x.ceil()
     "sign" => if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 }
     "gamma" => gamma_double(x)
     "factorial" => gamma_double(x + 1.0)
@@ -203,6 +201,64 @@ fn float_fn(name : String, x : Double) -> Expr? {
     _ => return None
   }
   Some(Float(v))
+}
+
+///|
+/// floor, ceil, round (half away from zero) or trunc of an exact rational.
+fn round_rational(name : String, r : @num.Rational) -> @num.Integer {
+  let half = @num.Rational::new(@num.Integer::one(), @num.Integer::from_int(2))
+  match name {
+    "floor" => r.floor()
+    "ceil" => r.neg().floor().neg()
+    "trunc" => if r.sign() < 0 { r.neg().floor().neg() } else { r.floor() }
+    _ =>
+      if r.sign() < 0 {
+        (r.neg() + half).floor().neg()
+      } else {
+        (r + half).floor()
+      }
+  }
+}
+
+///|
+/// The exact integer floor(x), ceil(x), round(x) or trunc(x), for a number
+/// or a real constant expression such as 100 sqrt(2). Floats give exact
+/// integers too: their fractional part is gone, so is the approximation.
+fn integer_part(name : String, x : Expr) -> Expr? {
+  match x {
+    Num(r) => Some(Expr::integer(round_rational(name, r)))
+    Float(f) =>
+      match @num.Rational::from_double(f) {
+        Some(r) => Some(Expr::integer(round_rational(name, r)))
+        None => None
+      }
+    _ => {
+      // A real constant: decide on its double value when it is clearly
+      // away from the points where the answer changes.
+      if free_symbols(x).length() > 0 || x is (List(_) | Rel(_, _, _)) {
+        return None
+      }
+      guard to_double(evalf(x)) is Some(v) &&
+        !v.is_nan() &&
+        !v.is_inf() &&
+        v.abs() < 1.0e15 else {
+        return None
+      }
+      let edge = if name == "round" {
+        (v - 0.5).floor() + 0.5
+      } else {
+        v.floor()
+      }
+      let gap = (v - edge).min(edge + 1.0 - v)
+      if gap < 1.0e-9 * v.abs().max(1.0) {
+        return None
+      }
+      match @num.Rational::from_double(v) {
+        Some(r) => Some(Expr::integer(round_rational(name, r)))
+        None => None
+      }
+    }
+  }
 }
 
 ///|
@@ -362,18 +418,7 @@ fn special_value(name : String, x : Expr) -> Expr? {
         Const("pi" | "E" | "oo") => Some(one)
         _ => None
       }
-    "floor" | "ceil" =>
-      match x {
-        Num(r) => {
-          let f = r.floor()
-          if name == "floor" || r.is_integer() {
-            Some(Expr::integer(f))
-          } else {
-            Some(Expr::integer(f + @num.Integer::one()))
-          }
-        }
-        _ => None
-      }
+    "floor" | "ceil" | "round" | "trunc" => integer_part(name, x)
     "gamma" =>
       match x {
         Num(r) if r.is_integer() =>

@@ -139,37 +139,136 @@ pub fn numeric_roots(cs : Array[Expr]) -> Array[Expr]? {
 }
 
 ///|
-/// Newton's method from x0 for f(x) = 0.
-pub fn nsolve(f : Expr, x : String, x0 : Double) -> Double? {
+fn finite(v : Double) -> Bool {
+  !v.is_nan() && !v.is_inf()
+}
+
+///|
+fn show_double(v : Double) -> String {
+  @expr.to_text(Float(v))
+}
+
+///|
+/// Damped Newton's method from x0 for f(x) = 0: each step is halved until
+/// |f| decreases, so a step that overshoots (or overflows) is shortened
+/// instead of sending the iteration away. At most `maxiter` steps.
+pub fn nsolve(
+  f : Expr,
+  x : String,
+  x0 : Double,
+  maxiter~ : Int32 = 100,
+) -> Result[Double, String] {
   let g = @expr.compile_real(@expr.evalf(f), x)
   let dg = @expr.compile_real(@expr.evalf(@calc.diff(f, x)), x)
   let mut xv = x0
-  for _ in 0..<100 {
-    let fv = g(xv)
-    if fv.is_nan() {
-      return None
+  let mut fv = g(xv)
+  if !finite(fv) {
+    return Err("the equation is not a real number at \{x} = \{show_double(x0)}")
+  }
+  for _ in 0..<maxiter {
+    if fv == 0.0 {
+      return Ok(xv)
     }
-    if fv.abs() < 1.0e-15 {
-      return Some(xv)
-    }
+    let scale = Double::max(1.0, xv.abs())
     let mut d = dg(xv)
-    if d.is_nan() || d == 0.0 {
+    if !finite(d) || d == 0.0 {
       // Secant fallback.
-      let h = 1.0e-7 * Double::max(1.0, xv.abs())
+      let h = 1.0e-7 * scale
       d = (g(xv + h) - fv) / h
-      if d == 0.0 || d.is_nan() {
-        return None
+      if !finite(d) || d == 0.0 {
+        return Err(
+          "the derivative vanishes at \{x} = \{show_double(xv)}; try another starting point",
+        )
       }
     }
     let step = fv / d
-    xv = xv - step
-    if step.abs() < 1.0e-14 * Double::max(1.0, xv.abs()) {
-      return Some(xv)
+    let mut t = 1.0
+    let mut xn = xv - step
+    let mut fnew = g(xn)
+    let mut halvings = 0
+    while (!finite(fnew) || fnew.abs() >= fv.abs()) && halvings < 60 {
+      t = t / 2.0
+      xn = xv - t * step
+      fnew = g(xn)
+      halvings += 1
+    }
+    if halvings == 60 {
+      // No shorter step decreases |f|: either f is already as small as
+      // rounding allows (a root), or the iteration is stuck.
+      if step.abs() < 1.0e-9 * scale {
+        return Ok(xv)
+      }
+      return Err(
+        "Newton's method is stuck near \{x} = \{show_double(xv)} (|f| = \{show_double(fv.abs())}) with no root nearby; try another starting point or a bracket [a, b]",
+      )
+    }
+    xv = xn
+    fv = fnew
+    if (t * step).abs() < 1.0e-14 * scale {
+      return Ok(xv)
     }
   }
-  if g(xv).abs() < 1.0e-9 {
-    Some(xv)
-  } else {
-    None
+  Err(
+    "Newton's method did not converge in \{maxiter} iterations (last \{x} = \{show_double(xv)}); give more iterations as a fourth argument, or a bracket [a, b]",
+  )
+}
+
+///|
+/// A root of f in [a, b], where f changes sign: Newton steps kept inside a
+/// shrinking bracket, with bisection whenever a step would leave it.
+pub fn nsolve_bracket(
+  f : Expr,
+  x : String,
+  a : Double,
+  b : Double,
+  maxiter~ : Int32 = 100,
+) -> Result[Double, String] {
+  let g = @expr.compile_real(@expr.evalf(f), x)
+  let dg = @expr.compile_real(@expr.evalf(@calc.diff(f, x)), x)
+  let fa = g(a)
+  let fb = g(b)
+  if !finite(fa) || !finite(fb) {
+    return Err("the equation is not a real number at an end of the bracket")
   }
+  if fa == 0.0 {
+    return Ok(a)
+  }
+  if fb == 0.0 {
+    return Ok(b)
+  }
+  if (fa < 0.0) == (fb < 0.0) {
+    return Err(
+      "the equation has the same sign at \{show_double(a)} and \{show_double(b)}; a bracket [a, b] needs a sign change",
+    )
+  }
+  // f(lo) < 0 < f(hi)
+  let mut lo = if fa < 0.0 { a } else { b }
+  let mut hi = if fa < 0.0 { b } else { a }
+  let mut xv = (a + b) / 2.0
+  for _ in 0..<maxiter {
+    let fv = g(xv)
+    if fv == 0.0 {
+      return Ok(xv)
+    }
+    if fv < 0.0 {
+      lo = xv
+    } else {
+      hi = xv
+    }
+    let left = Double::min(lo, hi)
+    let right = Double::max(lo, hi)
+    let d = dg(xv)
+    let mut xn = xv - fv / d
+    if !finite(xn) || xn <= left || xn >= right {
+      xn = (lo + hi) / 2.0
+    }
+    let scale = Double::max(1.0, xn.abs())
+    if (xn - xv).abs() < 1.0e-14 * scale || right - left < 1.0e-15 * scale {
+      return Ok(xn)
+    }
+    xv = xn
+  }
+  Err(
+    "no convergence in \{maxiter} iterations in the bracket (last \{x} = \{show_double(xv)}); give more iterations as a fourth argument",
+  )
 }

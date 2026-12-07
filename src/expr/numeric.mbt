@@ -132,6 +132,9 @@ pub fn compile_real(e : Expr, xvar : String) -> (Double) -> Double {
         "abs" => t => t.abs()
         "floor" => t => t.floor()
         "ceil" => t => t.ceil()
+        "trunc" => t => if t < 0.0 { t.ceil() } else { t.floor() }
+        "round" =>
+          t => if t < 0.0 { -(0.5 - t).floor() } else { (t + 0.5).floor() }
         "sign" => t => if t > 0.0 { 1.0 } else if t < 0.0 { -1.0 } else { 0.0 }
         "gamma" => gamma_double
         "factorial" => t => gamma_double(t + 1.0)

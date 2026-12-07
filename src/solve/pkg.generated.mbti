@@ -60,7 +60,9 @@ pub fn minor(Array[Array[@expr.Expr]], Int32, Int32) -> @expr.Expr?
 
 pub fn minpoly(Array[Array[@expr.Expr]], @expr.Expr) -> @expr.Expr?
 
-pub fn nsolve(@expr.Expr, String, Double) -> Double?
+pub fn nsolve(@expr.Expr, String, Double, maxiter? : Int32) -> Result[Double, String]
+
+pub fn nsolve_bracket(@expr.Expr, String, Double, Double, maxiter? : Int32) -> Result[Double, String]
 
 pub fn nullspace(Array[Array[@expr.Expr]]) -> Array[Array[@expr.Expr]]
 

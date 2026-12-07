@@ -18,7 +18,9 @@ fn parse_decimal(s : String) -> Double? {
       }
       seen_dot = true
     } else if c >= '0' && c <= '9' {
-      mant = mant.mul(ten).add(@num.Integer::from_int(c.to_int() - '0'.to_int()))
+      mant = mant
+        .mul(ten)
+        .add(@num.Integer::from_int(c.to_int() - '0'.to_int()))
       digits += 1
       if seen_dot {
         scale -= 1
@@ -78,10 +80,11 @@ fn sym_name(e : Expr, what : String) -> String raise EvalError {
 }
 
 ///|
-fn int_arg(e : Expr, what : String) -> Int raise EvalError {
+fn int_arg(e : Expr, what : String) -> Int32 raise EvalError {
   match e.as_int() {
     Some(k) => k
-    None => raise EvalError("\{what} must be an integer, got \{@expr.to_text(e)}")
+    None =>
+      raise EvalError("\{what} must be an integer, got \{@expr.to_text(e)}")
   }
 }
 
@@ -89,7 +92,8 @@ fn int_arg(e : Expr, what : String) -> Int raise EvalError {
 fn matrix_arg(e : Expr, fname : String) -> Array[Array[Expr]] raise EvalError {
   match @solve.as_matrix(e) {
     Some(m) => m
-    None => raise EvalError("\{fname} expects a matrix (a list of equal-length rows)")
+    None =>
+      raise EvalError("\{fname} expects a matrix (a list of equal-length rows)")
   }
 }
 
@@ -103,7 +107,12 @@ fn square_arg(e : Expr, fname : String) -> Array[Array[Expr]] raise EvalError {
 }
 
 ///|
-fn arity(fname : String, args : Array[Expr], lo : Int, hi : Int) -> Unit raise EvalError {
+fn arity(
+  fname : String,
+  args : Array[Expr],
+  lo : Int32,
+  hi : Int32,
+) -> Unit raise EvalError {
   let n = args.length()
   if n < lo || n > hi {
     let want = if lo == hi {
@@ -119,7 +128,12 @@ fn arity(fname : String, args : Array[Expr], lo : Int, hi : Int) -> Unit raise E
 
 ///|
 /// Picks the variable: explicit argument, or the only free symbol.
-fn main_var(e : Expr, args : Array[Expr], idx : Int, fname : String) -> String raise EvalError {
+fn main_var(
+  e : Expr,
+  args : Array[Expr],
+  idx : Int32,
+  fname : String,
+) -> String raise EvalError {
   if args.length() > idx {
     return sym_name(args[idx], "the variable of \{fname}")
   }
@@ -210,7 +224,7 @@ pub fn Session::apply(
 }
 
 ///|
-fn integer_range(a : Expr, b : Expr) -> (Int, Int)? {
+fn integer_range(a : Expr, b : Expr) -> (Int32, Int32)? {
   match (a.as_int(), b.as_int()) {
     (Some(x), Some(y)) if y - x < 100000 => Some((x, y))
     _ => None
@@ -262,9 +276,7 @@ fn Session::lazy_builtin(
       match find_doc(n) {
         Some(d) => Some(Str(help_text(d)))
         None =>
-          raise EvalError(
-            "no function named '\{n}'; help() lists them all",
-          )
+          raise EvalError("no function named '\{n}'; help() lists them all")
       }
     }
     "clear" | "unset" => {
@@ -299,7 +311,8 @@ fn Session::lazy_builtin(
       for count = 0; ; count = count + 1 {
         let (d, sd) = match (b, v, step) {
           // Exact bounds: the remaining distance without symbolic arithmetic.
-          (Num(bb), Num(vv), Num(ss)) => (Some((bb - vv).to_double()), Some(ss.to_double()))
+          (Num(bb), Num(vv), Num(ss)) =>
+            (Some((bb - vv).to_double()), Some(ss.to_double()))
           _ =>
             (
               @expr.to_double(@expr.evalf(@expr.sub(b, v))),
@@ -344,13 +357,7 @@ fn Session::lazy_builtin(
             inner[k] = Expr::int(i)
             terms.push(self.eval(args[0], inner))
           }
-          Some(
-            if name == "sum" {
-              @expr.add(terms)
-            } else {
-              @expr.mul(terms)
-            },
-          )
+          Some(if name == "sum" { @expr.add(terms) } else { @expr.mul(terms) })
         }
         _ => {
           let inner = env.copy()
@@ -374,7 +381,31 @@ fn solutions_list(xs : Array[Expr]) -> Expr {
 }
 
 ///|
-fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr raise EvalError {
+fn Session::builtin(
+  self : Session,
+  name : String,
+  a : Array[Expr],
+) -> Expr raise EvalError {
+  // Elementary functions of one float: straight to the double function.
+  if a.length() == 1 && a[0] is Float(x) {
+    let r = match name {
+      "sin" => @math.sin(x)
+      "cos" => @math.cos(x)
+      "tan" => @math.tan(x)
+      "exp" => @math.exp(x)
+      "atan" => @math.atan(x)
+      "sinh" => @math.sinh(x)
+      "cosh" => @math.cosh(x)
+      "tanh" => @math.tanh(x)
+      "abs" => x.abs()
+      "sqrt" if x >= 0.0 => x.sqrt()
+      "log" | "ln" if x > 0.0 => @math.ln(x)
+      _ => @double.not_a_number
+    }
+    if !r.is_nan() && !r.is_inf() {
+      return Float(r)
+    }
+  }
   match self.la_builtin(name, a) {
     Some(v) => return v
     None => ()
@@ -519,7 +550,8 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
             "rem" => r
             _ => List([q, r])
           }
-        None => raise EvalError("\{name}: arguments must be polynomials in \{x}")
+        None =>
+          raise EvalError("\{name}: arguments must be polynomials in \{x}")
       }
     }
     "resultant" => {
@@ -583,7 +615,9 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       let x = sym_name(a[1], "the variable of nintegrate")
       let v = @calc.nintegrate(a[0], x, a[2], a[3])
       if v.is_nan() {
-        raise EvalError("nintegrate: could not evaluate the integrand numerically")
+        raise EvalError(
+          "nintegrate: could not evaluate the integrand numerically",
+        )
       }
       Float(v)
     }
@@ -606,7 +640,11 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       arity(name, a, 1, 4)
       let x = main_var(a[0], a, 1, name)
       let point = if a.length() >= 3 { a[2] } else { @expr.zero }
-      let n = if a.length() == 4 { int_arg(a[3], "the order of series") } else { 6 }
+      let n = if a.length() == 4 {
+        int_arg(a[3], "the order of series")
+      } else {
+        6
+      }
       if n < 1 || n > 60 {
         raise EvalError("series: order must be between 1 and 60")
       }
@@ -655,20 +693,48 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       }
     }
     "nsolve" | "findroot" => {
-      arity(name, a, 1, 3)
+      arity(name, a, 1, 4)
       let f = as_equation_zero(a[0])
       let x = main_var(f, a, 1, name)
-      let x0 = if a.length() == 3 {
-        match @expr.to_double(@expr.evalf(a[2])) {
-          Some(v) => v
-          None => raise EvalError("nsolve: the starting point must be a number")
+      let number = (e : Expr, what : String) => {
+        match @expr.to_double(@expr.evalf(e)) {
+          Some(v) if !v.is_nan() && !v.is_inf() => v
+          _ => raise EvalError("\{name}: \{what} must be a number")
+        }
+      }
+      let maxiter = if a.length() == 4 {
+        match a[3].as_int() {
+          Some(n) if n > 0 => n
+          _ =>
+            raise EvalError(
+              "\{name}: the number of iterations must be a positive integer",
+            )
         }
       } else {
-        1.0
+        100
       }
-      match @solve.nsolve(f, x, x0) {
-        Some(v) => Float(v)
-        None => raise EvalError("nsolve: Newton's method did not converge")
+      let res = if a.length() >= 3 && a[2] is List(ends) {
+        guard ends is [p, q] else {
+          raise EvalError("\{name}: a bracket is a list [a, b] of two numbers")
+        }
+        @solve.nsolve_bracket(
+          f,
+          x,
+          number(p, "the bracket"),
+          number(q, "the bracket"),
+          maxiter~,
+        )
+      } else {
+        let x0 = if a.length() >= 3 {
+          number(a[2], "the starting point")
+        } else {
+          1.0
+        }
+        @solve.nsolve(f, x, x0, maxiter~)
+      }
+      match res {
+        Ok(v) => Float(v)
+        Err(msg) => raise EvalError("\{name}: \{msg}")
       }
     }
     "roots" | "nroots" => {
@@ -759,9 +825,12 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       match (integer_of(a[0]), integer_of(a[1])) {
         (Some(x), Some(m)) if !m.is_zero() => Expr::integer(x.fmod(m))
         _ =>
-          match (@expr.to_double(@expr.evalf(a[0])), @expr.to_double(@expr.evalf(a[1]))) {
-            (Some(x), Some(m)) if m != 0.0 =>
-              Float(x - m * (x / m).floor())
+          match
+            (
+              @expr.to_double(@expr.evalf(a[0])),
+              @expr.to_double(@expr.evalf(a[1])),
+            ) {
+            (Some(x), Some(m)) if m != 0.0 => Float(x - m * (x / m).floor())
             _ => Fn("mod", a)
           }
       }
@@ -771,7 +840,10 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       match (integer_of(a[0]), integer_of(a[1]), integer_of(a[2])) {
         (Some(b), Some(e), Some(m)) if !e.is_neg() && !m.is_zero() =>
           Expr::integer(b.powmod(e, m))
-        _ => raise EvalError("powmod expects integers (base, exponent >= 0, modulus)")
+        _ =>
+          raise EvalError(
+            "powmod expects integers (base, exponent >= 0, modulus)",
+          )
       }
     }
     // --- lists & equations --------------------------------------------
@@ -835,7 +907,8 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       arity(name, a, 3, 3)
       let n = match a[2].as_int() {
         Some(n) if n >= 0 => n
-        _ => raise EvalError("\{name}: the count must be a non-negative integer")
+        _ =>
+          raise EvalError("\{name}: the count must be a non-negative integer")
       }
       let out = [a[1]]
       let mut x = a[1]
@@ -861,7 +934,10 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
           v =>
             match v.as_int() {
               Some(k) if k >= 0 => k
-              _ => raise EvalError("while: the step limit must be a non-negative integer or oo")
+              _ =>
+                raise EvalError(
+                  "while: the step limit must be a non-negative integer or oo",
+                )
             }
         }
       } else {
@@ -966,7 +1042,8 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
         "sort" => {
           let ys = xs.copy()
           ys.sort_by((u, v) => {
-            match (@expr.to_double(@expr.evalf(u)), @expr.to_double(@expr.evalf(v))) {
+            match
+              (@expr.to_double(@expr.evalf(u)), @expr.to_double(@expr.evalf(v))) {
               (Some(p), Some(q)) => p.compare(q)
               _ => @expr.cmp(u, v)
             }
@@ -977,7 +1054,10 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
           let out : Array[Expr] = []
           fn go(e : Expr) {
             match e {
-              List(ys) => for y in ys { go(y) }
+              List(ys) =>
+                for y in ys {
+                  go(y)
+                }
               _ => out.push(e)
             }
           }
@@ -1088,9 +1168,7 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       match @solve.eigenvects(square_arg(a[0], name)) {
         Some(vs) =>
           List(
-            vs.map(t => {
-              List([t.0, Expr::int(t.1), List(t.2.map(v => List(v)))])
-            }),
+            vs.map(t => List([t.0, Expr::int(t.1), List(t.2.map(v => List(v)))])),
           )
         None => raise EvalError("eigenvects: could not find the eigenvalues")
       }
@@ -1106,7 +1184,11 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
     "zeros" | "ones" => {
       arity(name, a, 1, 2)
       let r = int_arg(a[0], "the number of rows")
-      let c = if a.length() == 2 { int_arg(a[1], "the number of columns") } else { r }
+      let c = if a.length() == 2 {
+        int_arg(a[1], "the number of columns")
+      } else {
+        r
+      }
       if r < 1 || c < 1 || r * c > 250000 {
         raise EvalError("\{name}: bad size")
       }
@@ -1161,7 +1243,9 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
           }
         }
         if all.length() > 1 {
-          raise EvalError("plot: several symbols (\{all.join(", ")}); say which is the variable")
+          raise EvalError(
+            "plot: several symbols (\{all.join(", ")}); say which is the variable",
+          )
         }
         if all.length() == 1 {
           all[0]
@@ -1171,7 +1255,8 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       }
       let lo = if a.length() >= 3 { a[2] } else { Expr::int(-10) }
       let hi = if a.length() >= 4 { a[3] } else { Expr::int(10) }
-      match (@expr.to_double(@expr.evalf(lo)), @expr.to_double(@expr.evalf(hi))) {
+      match
+        (@expr.to_double(@expr.evalf(lo)), @expr.to_double(@expr.evalf(hi))) {
         (Some(l), Some(h)) if l < h => ()
         _ => raise EvalError("plot: the range must be two numbers, low < high")
       }
@@ -1184,7 +1269,9 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
     "log" if a.length() == 2 =>
       // log(x, base); exact when x is a power of the base.
       match (a[0].as_rational(), integer_of(a[1])) {
-        (Some(x), Some(b)) if !x.is_zero() && !x.is_neg() && b.compare(@num.Integer::one()) > 0 => {
+        (Some(x), Some(b)) if !x.is_zero() &&
+          !x.is_neg() &&
+          b.compare(@num.Integer::one()) > 0 => {
           let inv = x.num().is_one()
           let mut v = if inv { x.den() } else { x.num() }
           let mut k = 0
@@ -1204,9 +1291,31 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       arity(name, a, 1, 1)
       thread(a[0], @expr.log)
     }
-    "sqrt" | "exp" | "sin" | "cos" | "tan" | "cot" | "sec" | "csc" | "asin"
-    | "acos" | "atan" | "sinh" | "cosh" | "tanh" | "asinh" | "acosh" | "atanh"
-    | "log" | "floor" | "ceil" | "sign" | "gamma" | "erf" => {
+    "sqrt"
+    | "exp"
+    | "sin"
+    | "cos"
+    | "tan"
+    | "cot"
+    | "sec"
+    | "csc"
+    | "asin"
+    | "acos"
+    | "atan"
+    | "sinh"
+    | "cosh"
+    | "tanh"
+    | "asinh"
+    | "acosh"
+    | "atanh"
+    | "log"
+    | "floor"
+    | "ceil"
+    | "round"
+    | "trunc"
+    | "sign"
+    | "gamma"
+    | "erf" => {
       arity(name, a, 1, 1)
       thread(a[0], v => @expr.func(name, [v]))
     }
@@ -1225,4 +1334,3 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
       }
   }
 }
-

@@ -60,6 +60,8 @@ pub(all) enum Ast {
   ALambda(Array[String], Ast)
 }
 
+type CompiledFn
+
 pub(all) struct FnDoc {
   name : String
   aliases : Array[String]
@@ -85,6 +87,7 @@ pub struct Session {
   funcs : Map[String, (Array[String], Ast)]
   lambda_ids : Map[Ast, Int32]
   lambdas : Array[LambdaCode]
+  compiled : Map[String, CompiledFn]
   mut depth : Int32
   mut quote_user : Bool
   mut max_steps : Int32

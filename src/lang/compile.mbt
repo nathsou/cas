@@ -1,0 +1,316 @@
+// Compilation of function bodies.
+//
+// A function you define, or a lambda, is compiled once into `Code`: a tree
+// in which parameters are numbered slots of an array (instead of names
+// looked up in a map built at every call), literals are already numbers,
+// constants are resolved, and `if` is its own node. Calling the function
+// runs that tree on an array of argument values. Calls in tail position
+// are returned to `Session::invoke` instead of nesting, as in the
+// interpreter. Names of other functions are still resolved when the call
+// runs, so that redefining a function affects those that call it.
+
+///|
+priv enum Code {
+  KConst(Expr)
+  KSlot(Int32)
+  KGlobal(String)
+  KBin(String, Code, Code)
+  KNeg(Code)
+  KList(Array[Code])
+  KIndex(Code, Code)
+  KPostfix(String, Code)
+  KIf(Code, Code, Code?)
+  // A call by name: a function you defined, a lambda in a variable, or a
+  // builtin, whichever the name means when the call runs.
+  KCall(String, Array[Code])
+  // A call through a parameter that holds a function: f(acc, x).
+  KCallSlot(Int32, String, Array[Code])
+  // Anything else (lambdas, builtins that take their arguments
+  // unevaluated) goes through the interpreter, with the slots as variables.
+  KAst(Ast)
+}
+
+///|
+/// A compiled body; `slots` names the values of the array it runs on.
+struct CompiledFn {
+  slots : Array[String]
+  nparams : Int32
+  body : Code
+}
+
+///|
+/// Builtins that see their arguments unevaluated (see `lazy_builtin`).
+fn is_lazy_name(name : String) -> Bool {
+  match name {
+    "help" | "clear" | "unset" | "seq" | "table" | "sum" | "product" => true
+    _ => false
+  }
+}
+
+///|
+fn compile_fn(
+  params : Array[String],
+  extra : Array[String],
+  body : Ast,
+) -> CompiledFn {
+  let slots = params + extra
+  { slots, nparams: params.length(), body: compile_code(body, slots), }
+}
+
+///|
+fn slot_of(slots : Array[String], name : String) -> Int32? {
+  // The last binding wins, as with a map built in order.
+  for i = slots.length() - 1; i >= 0; i = i - 1 {
+    if slots[i] == name {
+      return Some(i)
+    }
+  }
+  None
+}
+
+///|
+fn compile_code(ast : Ast, slots : Array[String]) -> Code {
+  let go = a => compile_code(a, slots)
+  match ast {
+    ANum(s) => KConst(num_literal(s)) catch { _ => KAst(ast) }
+    AStr(s) => KConst(Str(s))
+    AIdent(name) =>
+      match slot_of(slots, name) {
+        Some(i) => KSlot(i)
+        None =>
+          match constant(name) {
+            // Constants cannot be assigned to, so they are fixed.
+            Some(c) => KConst(c)
+            None => KGlobal(name)
+          }
+      }
+    ABin(op, a, b) => KBin(op, go(a), go(b))
+    ANeg(a) => KNeg(go(a))
+    AList(xs) => KList(xs.map(go))
+    AIndex(a, i) => KIndex(go(a), go(i))
+    APostfix(op, a) => KPostfix(op, go(a))
+    ACall("if", [c, a]) => KIf(go(c), go(a), None)
+    ACall("if", [c, a, b]) => KIf(go(c), go(a), Some(go(b)))
+    ACall("if", _) => KAst(ast)
+    ACall(name, args) =>
+      match slot_of(slots, name) {
+        Some(i) => KCallSlot(i, name, args.map(go))
+        None =>
+          if is_lazy_name(name) {
+            KAst(ast)
+          } else {
+            KCall(name, args.map(go))
+          }
+      }
+    ALambda(_, _) => KAst(ast)
+  }
+}
+
+///|
+fn Session::global(self : Session, name : String) -> Expr {
+  match self.vars.get(name) {
+    Some(v) => v
+    None => Sym(name)
+  }
+}
+
+///|
+fn Session::exec_args(
+  self : Session,
+  args : Array[Code],
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Array[Expr] raise EvalError {
+  let out = Array::new(capacity=args.length())
+  for a in args {
+    out.push(self.exec(a, frame, f))
+  }
+  out
+}
+
+///|
+/// The value of a compiled body on the values in `frame`.
+fn Session::exec(
+  self : Session,
+  code : Code,
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Expr raise EvalError {
+  match code {
+    KConst(v) => v
+    KSlot(i) => frame[i]
+    KGlobal(name) => self.global(name)
+    KBin(op, a, b) => {
+      let x = self.exec(a, frame, f)
+      binop(op, x, self.exec(b, frame, f))
+    }
+    KCall(name, args) => self.exec_call(name, args, frame, f)
+    KIf(c, a, b) =>
+      match self.exec_branch(c, a, b, frame, f) {
+        Ok(branch) => self.exec(branch, frame, f)
+        Err(v) => v
+      }
+    _ => self.exec_other(code, frame, f)
+  }
+}
+
+///|
+fn Session::exec_other(
+  self : Session,
+  code : Code,
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Expr raise EvalError {
+  match code {
+    KNeg(a) => negate(self.exec(a, frame, f))
+    KList(xs) => List(self.exec_args(xs, frame, f))
+    KIndex(a, i) => {
+      let v = self.exec(a, frame, f)
+      index_value(v, self.exec(i, frame, f))
+    }
+    KPostfix(op, a) => postfix_value(op, self.exec(a, frame, f))
+    KCallSlot(i, name, args) => {
+      let vals = self.exec_args(args, frame, f)
+      self.call_value(frame[i], name, vals)
+    }
+    KAst(ast) => self.eval(ast, frame_env(frame, f))
+    _ => self.exec(code, frame, f)
+  }
+}
+
+///|
+/// The slots as a map of variables, for the interpreter.
+fn frame_env(frame : Array[Expr], f : CompiledFn) -> Map[String, Expr] {
+  let env : Map[String, Expr] = Map([])
+  for i, n in f.slots {
+    env[n] = frame[i]
+  }
+  env
+}
+
+///|
+/// The branch an if takes (Ok), or its value when there is none (Err).
+fn Session::exec_branch(
+  self : Session,
+  c : Code,
+  a : Code,
+  b : Code?,
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Result[Code, Expr] raise EvalError {
+  let cv = self.exec(c, frame, f)
+  match bool_of(cv) {
+    Some(true) => Ok(a)
+    Some(false) =>
+      match b {
+        Some(b) => Ok(b)
+        None => Err(Str(""))
+      }
+    None =>
+      if self.quote_user {
+        let rest = [self.exec(a, frame, f)]
+        if b is Some(b) {
+          rest.push(self.exec(b, frame, f))
+        }
+        Err(Fn("if", [cv, ..rest]))
+      } else {
+        raise EvalError("if: cannot decide the condition \{@expr.to_text(cv)}")
+      }
+  }
+}
+
+///|
+/// A call by name, resolved as the interpreter's `Session::call` does.
+fn Session::exec_call(
+  self : Session,
+  name : String,
+  args : Array[Code],
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Expr raise EvalError {
+  let vals = self.exec_args(args, frame, f)
+  if self.funcs.contains(name) {
+    return if self.quote_user {
+      Fn(name, vals)
+    } else {
+      self.invoke(name, None, vals)
+    }
+  }
+  match self.callee(name, Map([])) {
+    Some(g) =>
+      if g is Fn("Lambda", [_, _, Fn("closure", _)]) && self.quote_user {
+        apply_lambda(g, vals)
+      } else {
+        self.invoke(name, Some(g), vals)
+      }
+    None => self.builtin(name, vals)
+  }
+}
+
+///|
+/// Calls the value of a parameter: a lambda or a function's name. Anything
+/// else stays a symbolic call, as in the interpreter.
+fn Session::call_value(
+  self : Session,
+  v : Expr,
+  name : String,
+  vals : Array[Expr],
+) -> Expr raise EvalError {
+  match v {
+    Fn("Lambda", _) =>
+      if v is Fn("Lambda", [_, _, Fn("closure", _)]) && self.quote_user {
+        apply_lambda(v, vals)
+      } else {
+        self.invoke(name, Some(v), vals)
+      }
+    Sym(other) if other != name &&
+      (self.funcs.contains(other) || is_call_name(other)) =>
+      self.invoke(name, Some(v), vals)
+    _ => self.builtin(name, vals)
+  }
+}
+
+///|
+/// Runs a compiled body up to a call in tail position, which it returns
+/// unmade (see `Session::invoke`).
+fn Session::exec_tail(
+  self : Session,
+  code : Code,
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Tail raise EvalError {
+  let mut code = code
+  // The branches of an if are in tail position too.
+  while code is KIf(c, a, b) {
+    match self.exec_branch(c, a, b, frame, f) {
+      Ok(branch) => code = branch
+      Err(v) => return Done(v)
+    }
+  }
+  if self.quote_user {
+    return Done(self.exec(code, frame, f))
+  }
+  match code {
+    KCall(name, args) =>
+      if self.funcs.contains(name) {
+        CallFn(name, self.exec_args(args, frame, f))
+      } else {
+        match self.callee(name, Map([])) {
+          Some(g) => CallLambda(g, self.exec_args(args, frame, f))
+          None => Done(self.builtin(name, self.exec_args(args, frame, f)))
+        }
+      }
+    KCallSlot(i, name, args) => {
+      let v = frame[i]
+      let vals = self.exec_args(args, frame, f)
+      match v {
+        Fn("Lambda", _) => CallLambda(v, vals)
+        Sym(other) if other != name &&
+          (self.funcs.contains(other) || is_call_name(other)) =>
+          CallLambda(v, vals)
+        _ => Done(self.builtin(name, vals))
+      }
+    }
+    _ => Done(self.exec(code, frame, f))
+  }
+}

@@ -48,7 +48,7 @@ let doc_source : String =
   #|product(e: expr, k: symbol, a: expr, b: expr) | Product over k from a to b. | product(k, k, 1, 10) |
   #|# Equations
   #|solve(eq: equation | list, x?: symbol | list) | Exact solutions; a list of equations and variables for systems. | solve(x^2 - 3x + 2 = 0, x) |
-  #|nsolve(eq: equation, x: symbol, x0?: number) | Numerical root near x0. | nsolve(cos(x) = x, x, 1) | findroot
+  #|nsolve(eq: equation, x: symbol, x0?: number | list, maxiter?: integer) | Numerical root: damped Newton from x0 (default 1), or in a bracket [a, b] where the sign changes; at most maxiter steps (default 100). | nsolve(x^x = 1998, x, 2) | findroot
   #|lhs(eq: equation) | Left-hand side of an equation. | lhs(x + 1 = 3) |
   #|rhs(eq: equation) | Right-hand side of an equation. | rhs(x + 1 = 3) |
   #|# Linear algebra
@@ -172,8 +172,10 @@ let doc_source : String =
   #|asinh(x: expr) | Inverse hyperbolic sine. | asinh(0) |
   #|acosh(x: expr) | Inverse hyperbolic cosine. | acosh(1) |
   #|atanh(x: expr) | Inverse hyperbolic tangent. | atanh(0) |
-  #|floor(x: expr) | Largest integer ≤ x. | floor(7/2) |
-  #|ceil(x: expr) | Smallest integer ≥ x. | ceil(7/2) |
+  #|floor(x: expr) | Largest integer ≤ x, as an exact integer (also for floats). | floor(2.7) |
+  #|ceil(x: expr) | Smallest integer ≥ x, as an exact integer. | ceil(7/2) |
+  #|round(x: expr) | Nearest integer, halves away from zero, as an exact integer. | round(2.5) |
+  #|trunc(x: expr) | Integer part, toward zero, as an exact integer. | trunc(-2.7) |
   #|sign(x: expr) | Sign: -1, 0 or 1. | sign(-5) |
   #|gamma(x: expr) | Gamma function. | gamma(1/2) |
   #|erf(x: expr) | Error function. | N(erf(1)) |
@@ -329,7 +331,11 @@ fn parse_docs() -> Array[FnDoc] {
       }
       None => (sig, [], [])
     }
-    let short = if sig.contains("(") { name + "(" + params.join(", ") + ")" } else { sig }
+    let short = if sig.contains("(") {
+      name + "(" + params.join(", ") + ")"
+    } else {
+      sig
+    }
     let aliases = if parts.length() > 3 && !parts[3].is_empty() {
       parts[3].split(", ").map(a => a.trim().to_owned()).collect()
     } else {
@@ -344,7 +350,11 @@ fn parse_docs() -> Array[FnDoc] {
       params,
       types,
       desc: parts[1],
-      example: if parts.length() > 2 { parts[2] } else { "" },
+      example: if parts.length() > 2 {
+        parts[2]
+      } else {
+        ""
+      },
     })
   }
   out

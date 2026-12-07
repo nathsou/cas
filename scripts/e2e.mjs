@@ -178,6 +178,22 @@ const cases = [
   ["while(t -> t > 1, t -> t/2, 100)", "25/32"],
   ["maxsteps(10)\nloop(n) = if(n == 0, 0, loop(n - 1))\nmaxsteps(oo)\nloop(30)", "0"],
   ["g = max\nh(f, a, b) = f(a, b)\nh(g, 2, 7)", "7"],
+  // compiled bodies: lambdas made by functions, floats, captured values
+  ["scale(k) = t -> k t^2 + 1\ntotal(map(scale(3), range(100)))", "1015150"],
+  ["step(x, n, acc) = if(n == 0, acc, step(x, n - 1, acc + sin(x n)))\nstep(0.1, 100, 0.0)", "18.1033765843699"],
+  ["f(x) = x^2\ng(x) = f(x) + 1\nf(x) = x^3\ng(2)", "9"],
+  ["f(x) = [x, x^2][2] + 3!\nf(4)", "22"],
+  ["f(x) = if(x > 0, 1)\nf(-1)", ""],
+  ["f(y) = sum(y^k, k, 0, 3)\nf(2)", "15"],
+  // rounding to exact integers
+  ["seq(floor(x^x), x, 4.81, 4.85, 0.01)", "[1910, 1960, 2011, 2063, 2117]"],
+  ["[round(2.5), round(-2.5), trunc(-2.7), ceil(-2.5), floor(1e20)]", "[3, -3, -2, -2, 100000000000000000000]"],
+  ["[floor(pi), floor(100 sqrt(2)), round(7/2)]", "[3, 141, 4]"],
+  ["floor(log(8)/log(2))", "floor(log(8)/log(2))"],
+  // nsolve: damped Newton, brackets, iteration limit
+  ["s(x) = x^x\nnsolve(s(x) = 1998, x, 2)", "4.82743395909358"],
+  ["nsolve(x^3 - x - 1, x, [1, 2])", "1.32471795724474"],
+  ["nsolve(exp(x) = 1e6, x, 0)", "13.8155105579643"],
 ];
 
 const errors = [
@@ -195,6 +211,9 @@ const errors = [
   ['linsolve([[1, 1], [1, 1]], [1, 2])', /no solution/],
   ['poles(1/sin(z), z)', /infinitely many zeros/],
   ['modinv(2, 4)', /./],
+  ['nsolve(x^x = 1998, x, 2, 3)', /did not converge in 3 iterations/],
+  ['nsolve(x^2 + 1, x, 1)', /stuck near x = 0/],
+  ['nsolve(x^2 - 2, x, [5, 10])', /needs a sign change/],
 ];
 
 let failed = 0;

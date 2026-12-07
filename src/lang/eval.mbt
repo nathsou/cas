@@ -14,12 +14,14 @@ pub struct Session {
   funcs : Map[String, (Array[String], Ast)]
   // Lambdas seen so far: their syntax, numbered so that a lambda value can
   // refer to its code (see `closure_of`).
-  lambda_ids : Map[Ast, Int]
+  lambda_ids : Map[Ast, Int32]
   lambdas : Array[LambdaCode]
-  pub mut depth : Int
+  // Compiled bodies of the functions in `funcs`.
+  compiled : Map[String, CompiledFn]
+  pub mut depth : Int32
   mut quote_user : Bool
   // Most steps of one loop (tail calls, while): -1 for no limit.
-  mut max_steps : Int
+  mut max_steps : Int32
 }
 
 ///|
@@ -32,6 +34,9 @@ struct LambdaCode {
   params : Array[String]
   body : Ast
   captures : Array[String]
+  // Compiled body, for each set of names actually captured.
+  variants : Map[String, CompiledFn]
+  mut last : CompiledFn?
 }
 
 ///|
@@ -46,6 +51,7 @@ pub fn Session::new() -> Session {
     funcs: Map([]),
     lambda_ids: Map([]),
     lambdas: [],
+    compiled: Map([]),
     depth: 0,
     quote_user: false,
     max_steps: default_max_steps,
@@ -58,6 +64,7 @@ pub fn Session::reset(self : Session) -> Unit {
   self.funcs.clear()
   self.lambda_ids.clear()
   self.lambdas.clear()
+  self.compiled.clear()
   self.max_steps = default_max_steps
   self.recover()
 }
@@ -146,7 +153,11 @@ pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
       Assigned(name, v)
     }
     FnDef(name, params, body) => {
+      if name == "if" {
+        raise EvalError("if cannot be redefined")
+      }
       self.funcs[name] = (params, body)
+      self.compiled[name] = compile_fn(params, [], body)
       self.vars.remove(name)
       // Show the body with the parameters as symbols.
       let env : Map[String, Expr] = Map([])
@@ -154,9 +165,7 @@ pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
         env[p] = Sym(p)
       }
       self.quote_user = true
-      let shown = try self.eval(body, env) catch {
-        _ => Str("(defined)")
-      }
+      let shown = self.eval(body, env) catch { _ => Str("(defined)") }
       self.quote_user = false
       Defined(name, params, shown)
     }
@@ -214,32 +223,42 @@ fn Session::eval_other(
       }
     AList(items) => List(items.map(i => self.eval(i, env)))
     ANeg(a) => negate(self.eval(a, env))
-    APostfix("!", a) => @expr.func("factorial", [self.eval(a, env)])
-    APostfix(_, a) => {
-      let v = self.eval(a, env)
-      match @solve.as_matrix(v) {
-        Some(m) => @solve.from_matrix(@solve.transpose(m))
-        None => raise EvalError("' (transpose) needs a matrix")
-      }
-    }
+    APostfix(op, a) => postfix_value(op, self.eval(a, env))
     AIndex(a, i) => {
       let v = self.eval(a, env)
-      let idx = self.eval(i, env)
-      match (v, idx.as_int()) {
-        (List(xs), Some(k)) => {
-          let j = if k < 0 { xs.length() + k } else { k - 1 }
-          if j < 0 || j >= xs.length() {
-            raise EvalError("index \{k} out of range (length \{xs.length()})")
-          }
-          xs[j]
-        }
-        (List(_), None) => raise EvalError("index must be an integer")
-        _ => raise EvalError("only lists can be indexed")
-      }
+      index_value(v, self.eval(i, env))
     }
     ALambda(params, body) => self.make_lambda(ast, params, body, env)
     ABin(op, a, b) => self.eval_bin(op, a, b, env)
     ACall(name, args) => self.call(name, args, env)
+  }
+}
+
+///|
+/// x! or the transpose M'.
+fn postfix_value(op : String, v : Expr) -> Expr raise EvalError {
+  if op == "!" {
+    return @expr.func("factorial", [v])
+  }
+  match @solve.as_matrix(v) {
+    Some(m) => @solve.from_matrix(@solve.transpose(m))
+    None => raise EvalError("' (transpose) needs a matrix")
+  }
+}
+
+///|
+/// xs[k], counting from 1 (from the end when negative).
+fn index_value(v : Expr, idx : Expr) -> Expr raise EvalError {
+  match (v, idx.as_int()) {
+    (List(xs), Some(k)) => {
+      let j = if k < 0 { xs.length() + k } else { k - 1 }
+      if j < 0 || j >= xs.length() {
+        raise EvalError("index \{k} out of range (length \{xs.length()})")
+      }
+      xs[j]
+    }
+    (List(_), None) => raise EvalError("index must be an integer")
+    _ => raise EvalError("only lists can be indexed")
   }
 }
 
@@ -267,8 +286,38 @@ pub fn binop(op : String, x : Expr, y : Expr) -> Expr raise EvalError {
       "-" => return Num(a - b)
       "*" => return Num(a * b)
       "/" if !b.is_zero() => return Num(a / b)
+      "^" if b.is_integer() && !(a.is_zero() && b.sign() < 0) =>
+        match b.to_int() {
+          Some(k) if k.abs() <= 64 =>
+            return Num(if k < 0 { a.pow(-k).inv() } else { a.pow(k) })
+          _ => ()
+        }
       "<" | "<=" | ">" | ">=" | "!=" => return compare(op, x, y)
       _ => ()
+    }
+  }
+  // Floats, alone or with an exact number: plain double arithmetic, when
+  // the result is finite (overflow and 0/0 take the general path).
+  let fl : (Double, Double)? = match (x, y) {
+    (Float(a), Float(b)) => Some((a, b))
+    (Float(a), Num(b)) => Some((a, b.to_double()))
+    (Num(a), Float(b)) => Some((a.to_double(), b))
+    _ => None
+  }
+  if fl is Some((a, b)) {
+    let r = match op {
+      "+" => a + b
+      "-" => a - b
+      "*" => a * b
+      "/" if b != 0.0 => a / b
+      "<" => return Bool(a < b)
+      "<=" => return Bool(a <= b)
+      ">" => return Bool(a > b)
+      ">=" => return Bool(a >= b)
+      _ => @double.not_a_number
+    }
+    if !r.is_nan() && !r.is_inf() {
+      return Float(r)
     }
   }
   let v = binop_raw(op, x, y)
@@ -316,8 +365,7 @@ fn binop_raw(op : String, x : Expr, y : Expr) -> Expr raise EvalError {
             None => raise EvalError("matrix and vector dimensions do not match")
           }
         }
-        _ =>
-          elementwise(x, y, @expr.mul2)
+        _ => elementwise(x, y, @expr.mul2)
       }
     "/" =>
       if is_list(y) {
@@ -367,7 +415,8 @@ fn compare(op : String, x : Expr, y : Expr) -> Expr {
   let d = @expr.to_double(@expr.evalf(@expr.sub(x, y)))
   match d {
     Some(v) =>
-      if @expr.free_symbols(x).length() == 0 && @expr.free_symbols(y).length() == 0 {
+      if @expr.free_symbols(x).length() == 0 &&
+        @expr.free_symbols(y).length() == 0 {
         Bool(
           match op {
             "<" => v < 0.0
@@ -386,7 +435,11 @@ fn compare(op : String, x : Expr, y : Expr) -> Expr {
 }
 
 ///|
-fn elementwise(x : Expr, y : Expr, f : (Expr, Expr) -> Expr) -> Expr raise EvalError {
+fn elementwise(
+  x : Expr,
+  y : Expr,
+  f : (Expr, Expr) -> Expr,
+) -> Expr raise EvalError {
   match (x, y) {
     (List(a), List(b)) => {
       if a.length() != b.length() {
@@ -437,7 +490,13 @@ fn Session::make_lambda(
       let uses : Array[String] = []
       collect_uses(body, params, uses)
       let id = self.lambdas.length()
-      self.lambdas.push({ params, body, captures: uses })
+      self.lambdas.push({
+        params,
+        body,
+        captures: uses,
+        variants: Map([]),
+        last: None,
+      })
       self.lambda_ids[ast] = id
       id
     }
@@ -466,14 +525,7 @@ fn Session::make_lambda(
   self.quote_user = true
   let shown = self.eval(body, inner) catch { _ => quote_ast(body) }
   self.quote_user = quoting
-  Fn(
-    "Lambda",
-    [
-      List(params.map(p => Sym(p))),
-      shown,
-      Fn("closure", closure),
-    ],
-  )
+  Fn("Lambda", [List(params.map(p => Sym(p))), shown, Fn("closure", closure)])
 }
 
 ///|
@@ -484,7 +536,9 @@ pub fn apply_lambda(lam : Expr, args : Array[Expr]) -> Expr raise EvalError {
     raise EvalError("not a function")
   }
   if params.length() != args.length() {
-    raise EvalError("function expects \{params.length()} argument(s), got \{args.length()}")
+    raise EvalError(
+      "function expects \{params.length()} argument(s), got \{args.length()}",
+    )
   }
   let m : Map[String, Expr] = Map([])
   for i, p in params {
@@ -545,7 +599,12 @@ fn Session::if_branch(
   let c = self.eval(args[0], env)
   match bool_of(c) {
     Some(true) => Take(args[1])
-    Some(false) => if args.length() == 3 { Take(args[2]) } else { Value(Str("")) }
+    Some(false) =>
+      if args.length() == 3 {
+        Take(args[2])
+      } else {
+        Value(Str(""))
+      }
     None =>
       if self.quote_user {
         let rest = args[1:].to_owned().map(a => self.eval(a, env))
@@ -553,43 +612,6 @@ fn Session::if_branch(
       } else {
         raise EvalError("if: cannot decide the condition \{@expr.to_text(c)}")
       }
-  }
-}
-
-///|
-/// Evaluates a function body, returning a call in tail position unmade.
-fn Session::eval_tail(
-  self : Session,
-  ast : Ast,
-  env : Map[String, Expr],
-) -> Tail raise EvalError {
-  let mut ast = ast
-  // The branches of an if are in tail position too.
-  while ast is ACall("if", args) && !self.funcs.contains("if") {
-    match self.if_branch(args, env) {
-      Take(b) => ast = b
-      Value(v) => return Done(v)
-    }
-  }
-  guard ast is ACall(name, args) && !self.quote_user else {
-    return Done(self.eval(ast, env))
-  }
-  self.tail_call(name, args, env)
-}
-
-///|
-fn Session::tail_call(
-  self : Session,
-  name : String,
-  args : Array[Ast],
-  env : Map[String, Expr],
-) -> Tail raise EvalError {
-  if self.funcs.contains(name) {
-    return CallFn(name, self.eval_args(args, env))
-  }
-  match self.callee(name, env) {
-    Some(f) => CallLambda(f, self.eval_args(args, env))
-    None => Done(self.call(name, args, env))
   }
 }
 
@@ -644,51 +666,96 @@ fn Session::invoke(
 }
 
 ///|
-/// Runs one call (`CallFn` or `CallLambda`) up to its own tail call.
+/// Runs one call (`CallFn` or `CallLambda`) up to its own tail call, on the
+/// function's compiled body.
 fn Session::step(self : Session, call : Tail) -> Tail raise EvalError {
-  let (what, params, body, inner, vals) = match call {
-    Done(_) => return call
-    CallFn(fname, vals) =>
-      match self.funcs.get(fname) {
-        Some((params, body)) => (fname, params, body, Map([]), vals)
-        None => return Done(self.builtin_call(fname, vals))
+  match call {
+    Done(_) => call
+    CallFn(fname, vals) => {
+      guard self.funcs.get(fname) is Some((params, body)) else {
+        return Done(self.builtin_call(fname, vals))
       }
-    CallLambda(Sym(fname), vals) => return CallFn(fname, vals)
+      let cf = match self.compiled.get(fname) {
+        Some(c) => c
+        None => {
+          let c = compile_fn(params, [], body)
+          self.compiled[fname] = c
+          c
+        }
+      }
+      if cf.nparams != vals.length() {
+        raise EvalError(
+          "\{fname} expects \{cf.nparams} argument(s), got \{vals.length()}",
+        )
+      }
+      self.exec_tail(cf.body, vals, cf)
+    }
+    CallLambda(Sym(fname), vals) => CallFn(fname, vals)
     CallLambda(f, vals) =>
-      match self.closure_of(f) {
-        Some((params, body, inner)) => ("the function", params, body, inner, vals)
-        None => return Done(apply_lambda(f, vals))
+      match self.closure_of(f, vals) {
+        Some((cf, frame)) => self.exec_tail(cf.body, frame, cf)
+        None => Done(apply_lambda(f, vals))
       }
   }
-  if params.length() != vals.length() {
-    raise EvalError(
-      "\{what} expects \{params.length()} argument(s), got \{vals.length()}",
-    )
-  }
-  for i, p in params {
-    inner[p] = vals[i]
-  }
-  self.eval_tail(body, inner)
 }
 
 ///|
-/// The code of a lambda value made by the evaluator, with the scope it
-/// captured.
+/// The compiled code of a lambda value made by the evaluator, and the
+/// values it runs on: the arguments, then what the lambda captured.
 fn Session::closure_of(
   self : Session,
   f : Expr,
-) -> (Array[String], Ast, Map[String, Expr])? {
+  vals : Array[Expr],
+) -> (CompiledFn, Array[Expr])? raise EvalError {
   guard f is Fn("Lambda", [_, _, Fn("closure", [id, .. captured])]) &&
     self.lambdas.get(id.as_int().unwrap_or(-1)) is Some(code) else {
     return None
   }
-  let inner : Map[String, Expr] = Map([])
+  if code.params.length() != vals.length() {
+    raise EvalError(
+      "the function expects \{code.params.length()} argument(s), got \{vals.length()}",
+    )
+  }
+  // The frame: the arguments, then the captured values.
+  let frame = vals.copy()
+  for i = 1; i < captured.length(); i = i + 2 {
+    frame.push(captured[i])
+  }
+  // Most lambdas always capture the same names: try the last variant used
+  // before building a key.
+  if code.last is Some(c) && same_names(c.slots, c.nparams, captured) {
+    return Some((c, frame))
+  }
+  let names : Array[String] = []
   for i = 0; i + 1 < captured.length(); i = i + 2 {
-    if captured[i] is Str(n) {
-      inner[n] = captured[i + 1]
+    names.push(if captured[i] is Str(n) { n } else { "" })
+  }
+  let key = names.join(",")
+  let cf = match code.variants.get(key) {
+    Some(c) => c
+    None => {
+      let c = compile_fn(code.params, names, code.body)
+      code.variants[key] = c
+      c
     }
   }
-  Some((code.params, code.body, inner))
+  code.last = Some(cf)
+  Some((cf, frame))
+}
+
+///|
+fn same_names(
+  slots : Array[String],
+  from : Int32,
+  captured : ArrayView[Expr],
+) -> Bool {
+  if (slots.length() - from) * 2 != captured.length() {
+    return false
+  }
+  for i = from, j = 0; i < slots.length(); i = i + 1, j = j + 2 {
+    guard captured[j] is Str(n) && n == slots[i] else { return false }
+  }
+  true
 }
 
 ///|

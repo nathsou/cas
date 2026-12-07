@@ -110,7 +110,7 @@ fn fn_derivative(name : String, u : Expr) -> Expr? {
     "atanh" => @expr.pow(@expr.sub(one, sq), @expr.minus_one)
     "log" => @expr.pow(u, @expr.minus_one)
     "abs" => @expr.func("sign", [u])
-    "sign" | "floor" | "ceil" => @expr.zero
+    "sign" | "floor" | "ceil" | "round" | "trunc" => @expr.zero
     "erf" =>
       @expr.mul([
         ex_int(2),

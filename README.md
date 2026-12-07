@@ -91,6 +91,10 @@ count(10^6, 0)                            # a tail call: runs in a loop
 
 A call that is the last thing a function does (a *tail call*, including through the branches of `if`) reuses the current call instead of nesting, so tail recursion has no depth limit. Other recursion nests and stops with "recursion too deep" when the JavaScript stack runs out, after about 500 to 800 levels in Chrome or Node. A loop (`while`, or recursion through tail calls) may take at most a million steps, so that a mistake ends with an error rather than a hang; `maxsteps(oo)` lifts that limit, and with it the language is Turing complete. In the notebook, **Stop** interrupts any computation.
 
+The functions you define and the lambdas you make are compiled the first time they run: their body becomes a tree in which parameters are numbered slots instead of names looked up at each call, number literals and constants are already values, and `if` and calls are their own nodes. Calls to other functions are still resolved when they run, so redefining a function changes the behaviour of those that call it. This is compilation to a tree the evaluator walks, not to machine code: the JavaScript or WebAssembly engine compiles the evaluator itself.
+
+Floats print with a decimal point (`2.0`) so that you can tell them from exact numbers. `floor`, `ceil`, `round` and `trunc` turn them into exact integers: `seq(floor(x^x), x, 4.81, 4.91, 0.01)` gives `[1910, 1960, …]`.
+
 ### Functions
 
 | Area | Functions |
@@ -104,7 +108,7 @@ A call that is the last thing a function does (a *tail call*, including through 
 | Matrix equations | `linsolve` `lstsq` `expm` `matfun` |
 | Number theory | `factorint` `isprime` `nextprime` `prevprime` `primes` `primepi` `prime` `primefactors` `totient` `carmichael` `divisors` `sigma` `numdivisors` `mobius` `jacobi` `legendre` `mod` `powmod` `modinv` `gcdex` `crt` `order` `primitive_root` `discrete_log` `sqrtmod` `fibonacci` `lucas` `primorial` `digits` `isqrt` `iroot` `issquare` `binomial` `n!` |
 | Complex analysis | `re` `im` `conjugate` `abs` `arg` `expand_complex` `polar` `from_polar` `residue` `residues` `poles` `contour_integral` `laurent` `is_analytic` `cauchy_riemann` `harmonic_conjugate` |
-| Numbers | `N` |
+| Numbers | `N` `floor` `ceil` `round` `trunc` (exact integers, also from floats) |
 | Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
 | Control | `if` `nest` `nestlist` `while` `maxsteps` |
@@ -134,7 +138,7 @@ scripts/    build, static server, REPL, tests, benchmarks
 - **Complex numbers** stay exact: arithmetic on `a + b I` gives `a + b I` again, and roots of negative numbers take their principal value, so `(-1)^(1/3)` is `1/2 + sqrt(3)*I/2`. Residues come from Laurent coefficients, which are computed at increasing precision until two agree. `poles` factors the denominator, solving polynomial factors exactly and enumerating the zeros of `sin`, `cos`, `sinh` and `cosh` inside a disc. `contour_integral` applies the residue theorem. `cplot` evaluates the function on a grid in floating-point complex arithmetic (including a Lanczos Γ) and colours each point by its argument and modulus.
 - **Linear algebra** is exact over expressions. The Jordan form comes from the ranks of powers of `A - λI`, and matrix functions such as `expm` from Hermite interpolation on the eigenvalues. The pseudo-inverse uses a rank factorization.
 - **Prime counting** uses the Lucy Hedgehog algorithm (about n^(3/4) operations); `prime(n)` inverts it with a bracketing estimate and finishes with a segmented sieve. Modular square roots use Tonelli–Shanks, discrete logarithms baby-step giant-step, and `crt` also accepts moduli that are not coprime.
-- **Numerics** use tanh-sinh quadrature, Aberth's method for all polynomial roots, and Newton's method with a secant fallback.
+- **Numerics** use tanh-sinh quadrature and Aberth's method for all polynomial roots. `nsolve` uses a damped Newton's method: a step that does not decrease |f| (or overflows) is halved until it does, so `nsolve(x^x = 1998, x, 2)` converges where plain Newton jumps to x ≈ 296. Given a bracket `[a, b]`, it keeps Newton steps inside it and bisects when a step would leave it; a fourth argument sets the number of iterations (100 by default).
 
 ## Performance
 
@@ -164,7 +168,15 @@ What made the difference:
 - WebAssembly runs the symbolic code (canonical forms, polynomials, linear algebra) 2 to 3 times faster than the JavaScript build.
 - Multivariate factoring recognizes polynomials of degree 1 in some variable with coprime coefficients as irreducible, without Kronecker substitution. That case once cost 6 seconds inside `simplify`.
 - Distinct-degree factorization computes Frobenius powers with a matrix, instead of a modular exponentiation for each degree.
-- The evaluator handles arithmetic on exact numbers directly, runs tail calls as loops, and keeps its hot functions small, because their stack frames are paid at each level of recursion.
+- The evaluator handles arithmetic on exact numbers and floats directly, runs tail calls as loops, and keeps its hot functions small, because their stack frames are paid at each level of recursion.
+- Function bodies are compiled (see [Programming](#programming)). Compared with interpreting them (medians in ms, JavaScript / WebAssembly):
+
+  | Workload | Interpreted | Compiled |
+  | --- | ---: | ---: |
+  | tail-recursive loop, 100 000 steps | 41 / 35 | 26 / 26 |
+  | `fib(22)`, naive recursion | 18 / 14 | 14 / 10 |
+  | float loop, `acc + sin(x n)` 20 000 times | 30 / 29 | 15 / 8 |
+  | `map(scale(3), range(20000))`, a closure | 22 / 15 | 16 / 10 |
 - `digits` converts in large chunks, and small-integer helpers avoid `Int64`, which JavaScript emulates with `BigInt`.
 
 ## Tests

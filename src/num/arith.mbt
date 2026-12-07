@@ -1,13 +1,13 @@
 // Arithmetic functions, prime counting and modular arithmetic on Integers.
 
 ///|
-fn int(i : Int) -> Integer {
+fn int(i : Int32) -> Integer {
   Integer::from_int(i)
 }
 
 ///|
 /// Sieve of Eratosthenes: `flags[i]` tells whether i is prime, for i <= n.
-pub fn sieve(n : Int) -> FixedArray[Bool] {
+pub fn sieve(n : Int32) -> FixedArray[Bool] {
   let flags = FixedArray::make(n + 1, true)
   flags[0] = false
   if n >= 1 {
@@ -29,7 +29,7 @@ pub fn sieve(n : Int) -> FixedArray[Bool] {
 
 ///|
 /// Largest n for which primes are listed by sieving.
-pub let sieve_limit : Int = 50_000_000
+pub let sieve_limit : Int32 = 50_000_000
 
 ///|
 /// Primes in [lo, hi] by a segmented sieve (hi - lo must be moderate).
@@ -116,7 +116,7 @@ pub fn prime_pi(n : Double) -> Double {
   let s = vals.map(x => x - 1.0)
   // Index of value w: large values w > r sit at n / w - 1, small ones after.
   let nv = vals.length()
-  let idx = fn(w : Double) -> Int {
+  let idx = fn(w : Double) -> Int32 {
     if w > last - 1.0 && w >= last {
       fdiv_exact(n, w).to_int() - 1
     } else {
@@ -243,7 +243,7 @@ pub fn Integer::divisors(n : Integer) -> Array[Integer] {
     let next : Array[Integer] = []
     for d in ds {
       let mut q = d
-      for _ in 0..=pk.1 {
+      for _ in 0..<=pk.1 {
         next.push(q)
         q = q * pk.0
       }
@@ -256,7 +256,7 @@ pub fn Integer::divisors(n : Integer) -> Array[Integer] {
 
 ///|
 /// Sum of the k-th powers of the divisors.
-pub fn Integer::divisor_sigma(n : Integer, k : Int) -> Integer {
+pub fn Integer::divisor_sigma(n : Integer, k : Int32) -> Integer {
   let (fs, _) = n.abs().factor()
   let mut r = Integer::one()
   for pk in fs {
@@ -278,7 +278,7 @@ pub fn Integer::divisor_sigma(n : Integer, k : Int) -> Integer {
 
 ///|
 /// Möbius function.
-pub fn Integer::mobius(n : Integer) -> Int {
+pub fn Integer::mobius(n : Integer) -> Int32 {
   let (fs, _) = n.abs().factor()
   for pk in fs {
     if pk.1 > 1 {
@@ -294,7 +294,7 @@ pub fn Integer::mobius(n : Integer) -> Int {
 
 ///|
 /// Jacobi symbol (a/n) for odd positive n; the Legendre symbol when n is prime.
-pub fn Integer::jacobi(a : Integer, n : Integer) -> Int? {
+pub fn Integer::jacobi(a : Integer, n : Integer) -> Int32? {
   if n <= Integer::zero() || n.is_even() {
     return None
   }
@@ -434,7 +434,11 @@ pub fn Integer::primitive_root(n : Integer) -> Integer? {
 ///|
 /// Smallest x >= 0 with a^x = b (mod n), by baby-step giant-step.
 /// Raises when n is too large for the search.
-pub fn Integer::discrete_log(a : Integer, b : Integer, n : Integer) -> Integer? raise {
+pub fn Integer::discrete_log(
+  a : Integer,
+  b : Integer,
+  n : Integer,
+) -> Integer? raise {
   let n = n.abs()
   if n > int(10).pow(14) {
     fail("discrete_log: the modulus is too large (limit 10^14)")
@@ -464,7 +468,7 @@ pub fn Integer::discrete_log(a : Integer, b : Integer, n : Integer) -> Integer? 
     Some(v) => v
     None => fail("discrete_log: the search is too large")
   }
-  let table : Map[Integer, Int] = Map([])
+  let table : Map[Integer, Int32] = Map([])
   let mut e = Integer::one()
   for j in 0..<mi {
     if !table.contains(e) {
@@ -543,7 +547,7 @@ pub fn Integer::sqrt_mod_prime(a : Integer, p : Integer) -> Array[Integer] {
 
 ///|
 /// Fibonacci and Lucas numbers by fast doubling: (F(n), F(n+1)).
-fn fib_pair(n : Int) -> (Integer, Integer) {
+fn fib_pair(n : Int32) -> (Integer, Integer) {
   if n == 0 {
     return (Integer::zero(), Integer::one())
   }
@@ -558,7 +562,7 @@ fn fib_pair(n : Int) -> (Integer, Integer) {
 }
 
 ///|
-pub fn fibonacci(n : Int) -> Integer {
+pub fn fibonacci(n : Int32) -> Integer {
   if n < 0 {
     let f = fib_pair(-n).0
     if n % 2 == 0 {
@@ -572,7 +576,7 @@ pub fn fibonacci(n : Int) -> Integer {
 }
 
 ///|
-pub fn lucas(n : Int) -> Integer {
+pub fn lucas(n : Int32) -> Integer {
   let (a, b) = fib_pair(n.abs())
   let l = b * int(2) - a
   if n < 0 && n % 2 != 0 {
@@ -584,9 +588,8 @@ pub fn lucas(n : Int) -> Integer {
 
 ///|
 /// Digits of |n| in the given base, most significant first.
-pub fn Integer::digits(n : Integer, base : Int) -> Array[Int] {
-  let b = int(base)
-  let out : Array[Int] = []
+pub fn Integer::digits(n : Integer, base : Int32) -> Array[Int32] {
+  let out : Array[Int32] = []
   let mut m = n.abs()
   if m.is_zero() {
     return [0]
@@ -625,7 +628,7 @@ pub fn Integer::digits(n : Integer, base : Int) -> Array[Int] {
 
 ///|
 /// Product of the primes <= n.
-pub fn primorial(n : Int) -> Integer {
+pub fn primorial(n : Int32) -> Integer {
   let f = sieve(n)
   let mut r = Integer::one()
   for i, b in f {
