@@ -73,6 +73,14 @@ fn factor_squarefree(a : Poly) -> Array[Poly] {
     let za = zprimitive(poly_to_zpoly(a.primitive_z(), v))
     return zassenhaus(za).map(g => zpoly_to_poly(g, v))
   }
+  // a = a1 v + a0 with gcd(a1, a0) = 1 is irreducible: a factor free of v
+  // would divide both. This avoids Kronecker substitution, whose degree
+  // grows as a power of the number of variables.
+  for v in vs {
+    if a.degree_in(v) == 1 && gcd(a.diff(v), a.eval_var(v, @num.Rational::zero())).is_const() {
+      return [a]
+    }
+  }
   kronecker(a, vs)
 }
 

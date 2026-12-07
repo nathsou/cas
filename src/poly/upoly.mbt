@@ -325,21 +325,52 @@ fn Lcg::next(self : Lcg, bound : Int32) -> Int32 {
 }
 
 ///|
+/// Rows x^(i p) mod f for i < deg f: the matrix of a -> a^p modulo f.
+fn frobenius_matrix(f : PPoly, p : Int32) -> Array[PPoly] {
+  let n = pdeg(f)
+  let xp = ppowmod([0, 1], p, f, p)
+  let rows : Array[PPoly] = [[1]]
+  for i in 1..<n {
+    rows.push(pdivrem(pmul(rows[i - 1], xp, p), f, p).1)
+  }
+  rows
+}
+
+///|
+/// h^p modulo f, from f's Frobenius matrix: (sum h_i x^i)^p = sum h_i x^(ip)
+/// since h_i^p = h_i in Z/p.
+fn frobenius(rows : Array[PPoly], h : PPoly, p : Int32) -> PPoly {
+  let out = Array::make(rows.length(), 0)
+  for i, hi in h {
+    if hi == 0 {
+      continue
+    }
+    for j, c in rows[i] {
+      out[j] = @num.addmod(out[j], @num.mulmod(hi, c, p), p)
+    }
+  }
+  ptrim(out)
+}
+
+///|
 /// Distinct-degree factorization of a monic square-free f: returns
 /// (product of all irreducible factors of degree d, d).
 fn ddf(f : PPoly, p : Int32) -> Array[(PPoly, Int32)] {
   let out : Array[(PPoly, Int32)] = []
+  // h = x^(p^d) is computed modulo the original f with its Frobenius
+  // matrix (one matrix-vector product per degree, instead of a modular
+  // exponentiation), and reduced modulo what is left of f by the gcd.
+  let q = frobenius_matrix(f, p)
   let mut f = f
   let x : PPoly = [0, 1]
   let mut h = x
   let mut d = 1
   while pdeg(f) >= 2 * d {
-    h = ppowmod(h, p, f, p)
+    h = frobenius(q, h, p)
     let g = pgcd(psub(h, x, p), f, p)
     if pdeg(g) > 0 {
       out.push((g, d))
       f = pdivrem(f, g, p).0
-      h = pdivrem(h, f, p).1
     }
     d += 1
   }

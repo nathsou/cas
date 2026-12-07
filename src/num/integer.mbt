@@ -340,15 +340,8 @@ pub fn Integer::pow(self : Integer, e : Int32) -> Integer {
 ///|
 pub fn Integer::bit_length(self : Integer) -> Int32 {
   match self {
-    Small(i) => {
-      let mut x = if i < 0 { -i.to_int64() } else { i.to_int64() }
-      let mut n = 0
-      while x > 0L {
-        x = x >> 1
-        n += 1
-      }
-      n
-    }
+    // Int32 operations only: on JavaScript, Int64 is emulated with BigInt.
+    Small(i) => 32 - (if i < 0 { i.reinterpret_as_uint().lnot() + 1 } else { i.reinterpret_as_uint() }).clz()
     Big(b) => b.abs().bit_length()
   }
 }
@@ -361,11 +354,14 @@ pub fn Integer::isqrt(self : Integer) -> Integer {
   }
   match self {
     Small(i) => {
-      let mut r = i.to_double().sqrt().to_int()
-      while r.to_int64() * r.to_int64() > i.to_int64() {
+      // Squares below 2^62 are exact in doubles only up to 2^53, but r is
+      // below 2^16 here, so r*r is exact.
+      let n = i.to_double()
+      let mut r = n.sqrt().to_int()
+      while r.to_double() * r.to_double() > n {
         r -= 1
       }
-      while (r + 1).to_int64() * (r + 1).to_int64() <= i.to_int64() {
+      while (r + 1).to_double() * (r + 1).to_double() <= n {
         r += 1
       }
       Small(r)

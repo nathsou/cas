@@ -297,8 +297,15 @@ fn Session::lazy_builtin(
       let mut v = a
       let inner = env.copy()
       for count = 0; ; count = count + 1 {
-        let d = @expr.to_double(@expr.evalf(@expr.sub(b, v)))
-        let sd = @expr.to_double(@expr.evalf(step))
+        let (d, sd) = match (b, v, step) {
+          // Exact bounds: the remaining distance without symbolic arithmetic.
+          (Num(bb), Num(vv), Num(ss)) => (Some((bb - vv).to_double()), Some(ss.to_double()))
+          _ =>
+            (
+              @expr.to_double(@expr.evalf(@expr.sub(b, v))),
+              @expr.to_double(@expr.evalf(step)),
+            )
+        }
         match (d, sd) {
           (Some(dd), Some(s)) => {
             if s == 0.0 {
@@ -315,7 +322,10 @@ fn Session::lazy_builtin(
         }
         inner[k] = v
         out.push(self.eval(args[0], inner))
-        v = @expr.add([v, step])
+        v = match (v, step) {
+          (Num(x), Num(s)) => Num(x + s)
+          _ => @expr.add([v, step])
+        }
       }
       Some(List(out))
     }

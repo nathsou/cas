@@ -591,10 +591,34 @@ pub fn Integer::digits(n : Integer, base : Int) -> Array[Int] {
   if m.is_zero() {
     return [0]
   }
+  if base == 10 {
+    // The decimal string comes from the host's (subquadratic) conversion.
+    let s = m.to_string()
+    return Array::makei(s.length(), i => s[i].to_int() - 48)
+  }
+  // Divide by base^k at a time, the largest power below 2^30, and split
+  // each remainder into k digits: k times fewer big divisions.
+  let mut k = 1
+  let mut bk = base
+  while bk.to_double() * base.to_double() < 1073741824.0 {
+    bk = bk * base
+    k += 1
+  }
+  let big_bk = int(bk)
   while !m.is_zero() {
-    let (q, r) = m.divmod(b)
-    out.push(r.to_int().unwrap())
+    let (q, r) = m.divmod(big_bk)
+    let mut chunk = r.to_int().unwrap()
+    for j in 0..<k {
+      if q.is_zero() && chunk == 0 && j > 0 {
+        break
+      }
+      out.push(chunk % base)
+      chunk = chunk / base
+    }
     m = q
+  }
+  while out.length() > 1 && out[out.length() - 1] == 0 {
+    ignore(out.pop())
   }
   out.rev()
 }

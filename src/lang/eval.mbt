@@ -97,6 +97,21 @@ fn constant(name : String) -> Expr? {
 
 ///|
 fn num_literal(s : String) -> Expr raise EvalError {
+  // Small integers, the common case, without going through Integer::parse.
+  if s.length() <= 9 {
+    let mut v = 0
+    let mut ok = true
+    for c in s {
+      if c < '0' || c > '9' {
+        ok = false
+        break
+      }
+      v = v * 10 + (c.to_int() - 48)
+    }
+    if ok && s.length() > 0 {
+      return Expr::int(v)
+    }
+  }
   if s.contains(".") || s.contains("e") {
     match parse_decimal(s) {
       Some(d) => Float(d)
@@ -245,6 +260,17 @@ fn is_list(e : Expr) -> Bool {
 ///|
 /// Arithmetic with list/matrix semantics.
 pub fn binop(op : String, x : Expr, y : Expr) -> Expr raise EvalError {
+  // Exact numbers: skip the canonical-form machinery.
+  if (x, y) is (Num(a), Num(b)) {
+    match op {
+      "+" => return Num(a + b)
+      "-" => return Num(a - b)
+      "*" => return Num(a * b)
+      "/" if !b.is_zero() => return Num(a / b)
+      "<" | "<=" | ">" | ">=" | "!=" => return compare(op, x, y)
+      _ => ()
+    }
+  }
   let v = binop_raw(op, x, y)
   match op {
     "+" | "-" | "*" | "/" | "^" => tidy_complex(v)
@@ -325,6 +351,19 @@ fn binop_raw(op : String, x : Expr, y : Expr) -> Expr raise EvalError {
 
 ///|
 fn compare(op : String, x : Expr, y : Expr) -> Expr {
+  if (x, y) is (Num(a), Num(b)) {
+    let c = a.compare(b)
+    return Bool(
+      match op {
+        "<" => c < 0
+        "<=" => c <= 0
+        ">" => c > 0
+        ">=" => c >= 0
+        "!=" => c != 0
+        _ => c == 0
+      },
+    )
+  }
   let d = @expr.to_double(@expr.evalf(@expr.sub(x, y)))
   match d {
     Some(v) =>
