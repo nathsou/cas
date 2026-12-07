@@ -370,6 +370,8 @@ fn Parser::parse_additive(self : Parser) -> Ast raise LangError {
 fn Parser::starts_implicit(self : Parser) -> Bool {
   match (self.prev(), self.peek()) {
     (TNum(_) | TOp(")"), TIdent(_) | TOp("(")) => true
+    // `v[k] x`, `v[1] (x + 1)`: an indexed value times what follows.
+    (TOp("]"), TIdent(_) | TOp("(")) => true
     // `z (z - 1)`: a name followed by a spaced parenthesis.
     (TIdent(_), TOp("(")) => true
     // `x y` multiplies two names.

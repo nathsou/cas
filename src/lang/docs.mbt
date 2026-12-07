@@ -10,7 +10,7 @@
 let doc_source : String =
   #|# Algebra
   #|expand(e: expr) | Multiply out products and powers. | expand((x + 1)^5) |
-  #|factor(e: expr) | Factor a polynomial over the rationals (also multivariate), or an integer. | factor(x^4 - 1) |
+  #|factor(e: expr) | Factor a polynomial or rational function over the rationals (also multivariate). | factor(x^4 - 1) |
   #|simplify(e: expr) | Try several rewritings and keep the simplest result. | simplify(sin(x)^2 + cos(x)^2) |
   #|cancel(e: expr) | Cancel common factors of a rational function. | cancel((x^2 - 1)/(x - 1)) |
   #|together(e: expr) | Combine a sum over a common denominator. | together(1/x + 1/y) |
@@ -207,6 +207,9 @@ let doc_source : String =
   #|latex(e: expr) | LaTeX source of an expression. | latex(x^2/2) | tex
   #|text(e: expr) | Plain-text form of an expression, as a string. | text(x^2/2) | string
   #|if(cond: condition, a: expr, b?: expr) | a when cond is true, otherwise b. | if(3 > 2, "yes", "no") |
+  #|and(c: condition, ...) | True when every condition is true. | and(3 > 2, 2 > 1) |
+  #|or(c: condition, ...) | True when some condition is true. | or(1 > 2, 2 > 1) |
+  #|not(c: condition) | True when c is false. | not(2 > 3) |
   #|nest(f: function, x: expr, n: integer) | Apply f to x n times. | nest(t -> t^2 + 1, x, 2) |
   #|nestlist(f: function, x: expr, n: integer) | x and the results of applying f to it 1 to n times. | nestlist(t -> (t + 2/t)/2, 1, 3) |
   #|while(test: function, f: function, x: expr, max?: integer) | Apply f to x as long as test is true, at most max times (maxsteps() unless given; oo for no limit). | while(t -> t > 1, t -> t/2, 100) | nestwhile

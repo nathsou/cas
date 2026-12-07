@@ -194,6 +194,30 @@ const cases = [
   ["s(x) = x^x\nnsolve(s(x) = 1998, x, 2)", "4.82743395909358"],
   ["nsolve(x^3 - x - 1, x, [1, 2])", "1.32471795724474"],
   ["nsolve(exp(x) = 1e6, x, 0)", "13.8155105579643"],
+  // Found while writing the reference manual.
+  ["tan(pi/12)", "2 - sqrt(3)"],
+  ["sin(pi/5)", "sqrt(10 - 2*sqrt(5))/4"],
+  ["gamma(-1/2)", "-2*sqrt(pi)"],
+  ["(1/2)!", "sqrt(pi)/2"],
+  ["erf(-x)", "-erf(x)"],
+  ["atanh(1)", "oo"],
+  ["total([[1,2],[3,4]])", "[4, 6]"],
+  ["sort([[2,1],[1,3],[1,2]])", "[[1, 2], [1, 3], [2, 1]]"],
+  ["select(v -> v == [1,2], [[1,2],[2,1]])", "[[1, 2]]"],
+  ["sqrt(2) + 1.0", "2.4142135623731"],
+  ["sum(1/k!, k, 0, oo)", "e"],
+  ["diff(atan2(y, x), x)", "-y/(x^2 + y^2)"],
+  ["abs(1 - pi)", "pi - 1"],
+  ["sign(1 - sqrt(2))", "-1"],
+  ["and(true, 2 > 1)", "true"],
+  ["or(false, 1 > 2)", "false"],
+  ["not(1 > 2)", "true"],
+  ["series(log(x), x, 1, 3)", "(x - 1) - (x - 1)^2/2 + O((x - 1)^3)"],
+  ["powmod(3, -1, 7)", "5"],
+  ["mod([5, 7], 3)", "[2, 1]"],
+  ["v = [1, 2]\nv[2] x", "2*x"],
+  ["length(poles(1/(z^3 - z - 1), z))", "3"],
+  ["contour_integral(1/(z^3 - z - 1), z, 0, 1)", "-1.47332380278347*I"],
 ];
 
 const errors = [
@@ -214,6 +238,9 @@ const errors = [
   ['nsolve(x^x = 1998, x, 2, 3)', /did not converge in 3 iterations/],
   ['nsolve(x^2 + 1, x, 1)', /stuck near x = 0/],
   ['nsolve(x^2 - 2, x, [5, 10])', /needs a sign change/],
+  ['root(8, 0)', /0-th root is undefined/],
+  ['N(pi, 50)', /IEEE doubles/],
+  ['nintegrate(a x, x, 0, 1)', /depends on a besides x/],
 ];
 
 let failed = 0;

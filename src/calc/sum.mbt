@@ -198,8 +198,12 @@ fn infinite_sum(f : Expr, k : String, a : Expr) -> Expr? {
   }
   // Exponential series: x^k / k!
   if a.is_zero() {
-    match f {
-      Mul(fs) => {
+    let factors = match f {
+      Mul(fs) => fs
+      g => [g]
+    }
+    match factors {
+      fs => {
         let mut fact = false
         let rest : Array[Expr] = []
         for g in fs {
@@ -209,6 +213,10 @@ fn infinite_sum(f : Expr, k : String, a : Expr) -> Expr? {
             _ => rest.push(g)
           }
         }
+        if fact && !@expr.has_symbol(@expr.mul(rest), k) {
+          // c/k!: the series of c e.
+          return Some(@expr.mul([@expr.mul(rest), @expr.exp(@expr.one)]))
+        }
         if fact {
           match geometric(@expr.mul(rest), k) {
             Some((c, r)) => return Some(@expr.mul([c, @expr.exp(r)]))
@@ -216,7 +224,6 @@ fn infinite_sum(f : Expr, k : String, a : Expr) -> Expr? {
           }
         }
       }
-      _ => ()
     }
   }
   // Divergence test: terms not tending to zero.

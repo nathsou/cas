@@ -84,10 +84,10 @@ fn lay(e : Expr, ctx : Int32) -> Box {
       let items : Array[Box] = []
       for i, t in display_terms(ts) {
         if i == 0 {
-          items.push(lay(t, prec_add))
+          items.push(lay(t, if t is Add(_) { prec_add + 1 } else { prec_add }))
         } else if t.is_negative_term() {
           items.push(Op("-"))
-          items.push(lay(neg(t), prec_add + 1))
+          items.push(lay(neg_display(t), prec_add + 1))
         } else {
           items.push(Op("+"))
           items.push(lay(t, prec_add + 1))

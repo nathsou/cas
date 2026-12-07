@@ -74,6 +74,14 @@ pub fn diff(e : Expr, x : String) -> Expr {
         None => Fn("Derivative", [e, Sym(x)])
       }
     }
+    Fn("atan2", [y, w]) => {
+      // d atan2(y, w) = (w dy - y dw)/(w^2 + y^2)
+      let r2 = @expr.add([@expr.pow(w, ex_int(2)), @expr.pow(y, ex_int(2))])
+      @expr.div(
+        @expr.sub(@expr.mul([w, diff(y, x)]), @expr.mul([y, diff(w, x)])),
+        r2,
+      )
+    }
     Fn(_, args) =>
       if args.iter().any(a => @expr.has_symbol(a, x)) {
         Fn("Derivative", [e, Sym(x)])

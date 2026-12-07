@@ -52,8 +52,8 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 - **Shift+Enter** runs a cell and moves to the next one. **Ctrl+Enter** runs it and stays. **Alt+Enter** runs it and inserts a new cell below.
 - **Completion.** Suggestions appear as you type, or with **Tab** and **Ctrl+Space**. They cover every builtin, its aliases, and the functions and variables defined in the notebook, and they show the typed signature, description and an example of the selected function. A function name typed in full stays listed, so its documentation is still there until you type `(`. Tab accepts a suggestion. Enter does too, once you have moved through the list with the arrow keys.
 - **Signature help.** Inside a call, a tooltip shows the function's parameters with their types (`expr`, `symbol`, `integer`, `matrix`, …), highlights the one you are typing, and explains what that argument's type means. Help lists every argument type.
-- **Hover and go to definition.** Hover over a name to see its documentation, or the line where you defined it. **⌘-click** (Ctrl-click on Windows and Linux) or **F12** jumps to the definition in effect, which is the last one above the cell. For a builtin, it opens the function's Help entry. While ⌘ is held, names you can jump from are underlined.
-- **Documentation.** **F1** opens the Help panel at the function under the caret. The panel documents every function, with a search box and examples that run in a new cell. `help(name)` prints the same entry in a cell, and `help()` lists all functions by topic.
+- **Hover and go to definition.** Hover over a name to see its documentation, or the line where you defined it. **⌘-click** (Ctrl-click on Windows and Linux) or **F12** jumps to the definition in effect, which is the last one above the cell. For a builtin, it opens the function's reference page. While ⌘ is held, names you can jump from are underlined.
+- **Reference manual.** **F1** opens the reference page of the function under the caret. Every function has a page in the style of a mathematical handbook: its forms, details on the definitions, conventions and branch cuts it uses, and examples grouped into basic examples, scope, applications, properties and relations, possible issues and neat examples. Formulas are typeset with MathML, examples show their recorded results and run in a new cell when clicked, and each topic has an overview page. `help(name)` prints a short entry in a cell, and `help()` lists all functions by topic.
 - **Reactive updates.** When you re-run a cell that assigns a variable, the cells that use that variable re-run too. You can turn this off with *Auto-update*.
 - **Stop** ends a long computation by restarting the worker. The cells that ran before it are then replayed to restore your variables.
 - Click a result to see it as plain text. Hover over a result to copy it as text or LaTeX.
@@ -111,10 +111,12 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Numbers | `N` `floor` `ceil` `round` `trunc` (exact integers, also from floats) |
 | Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
-| Control | `if` `nest` `nestlist` `while` `maxsteps` |
+| Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |
 | Other | `latex` `text` `clear` `help` |
 
-Every function is documented in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the notebook's **Help** panel, `help(name)` and the REPL's `?name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
+Every function has a short entry in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the index of the **Help** panel, `help(name)` and the REPL's `??name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
+
+The reference manual is in [`web/reference/`](web/reference/), one Markdown file per topic, with a page for each function: about 200 pages and 1300 examples. The notebook's Help panel shows it, and the REPL's `?name` prints a page as plain text. Each example block records the inputs and the outputs the kernel gave, and `node scripts/reference.mjs` runs them again and reports any output that changed, so the manual cannot drift from the kernel (`--update` records the new outputs).
 
 ## How it works
 
@@ -186,11 +188,15 @@ moon test                         # unit tests of each MoonBit package (JavaScri
 ```
 
 ```bash
-node scripts/e2e.mjs              # 180+ end-to-end checks of the compiled kernel
+node scripts/e2e.mjs              # 220+ end-to-end checks of the compiled kernel
 ```
 
 ```bash
 KERNEL=web/kernel-wasm.js node scripts/e2e.mjs   # the same checks on the WebAssembly build
+```
+
+```bash
+node scripts/reference.mjs        # runs every example of the reference manual and compares the outputs
 ```
 
 ```bash

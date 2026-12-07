@@ -9,7 +9,17 @@ pub let e_double : Double = 2.718281828459045
 ///|
 /// Floating-point approximation; symbols stay symbolic.
 pub fn evalf(e : Expr) -> Expr {
-  transform(e, fn(x) {
+  // Integer powers of expressions with symbols keep their exact exponent:
+  // sin(x)^2, not sin(x)^2.0.
+  if e is Pow(b, Num(r)) && r.is_integer() && free_symbols(b).length() > 0 {
+    return pow(evalf(b), Num(r))
+  }
+  evalf_node(map_children(e, evalf))
+}
+
+///|
+fn evalf_node(x : Expr) -> Expr {
+  (fn(x) {
     match x {
       Num(r) => Float(r.to_double())
       Const("pi") => Float(pi_double)
@@ -22,7 +32,7 @@ pub fn evalf(e : Expr) -> Expr {
       Float(_) | Sym(_) | List(_) | Rel(_, _, _) | Str(_) | Bool(_) => x
       _ => complex_or(x)
     }
-  })
+  })(x)
 }
 
 ///|

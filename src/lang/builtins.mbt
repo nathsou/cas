@@ -179,6 +179,22 @@ fn as_equation_zero(e : Expr) -> Expr {
 fn bool_of(e : Expr) -> Bool? {
   match e {
     Bool(b) => Some(b)
+    // Lists are equal when they have the same length and equal elements.
+    Rel("=", List(xs), List(ys)) => {
+      if xs.length() != ys.length() {
+        return Some(false)
+      }
+      let mut all = true
+      for i, x in xs {
+        match bool_of(Rel("=", x, ys[i])) {
+          Some(false) => return Some(false)
+          Some(true) => ()
+          None => all = false
+        }
+      }
+      if all { Some(true) } else { None }
+    }
+    Rel("=", List(_), _) | Rel("=", _, List(_)) => Some(false)
     Rel(op, a, b) =>
       match compare(op, a, b) {
         Bool(v) => Some(v)
@@ -373,6 +389,63 @@ fn Session::lazy_builtin(
     }
     _ => None
   }
+}
+
+///|
+/// A definite integral, split at the poles of the integrand inside the
+/// interval: the antiderivative is not continuous across them.
+fn definite_integral(
+  f : Expr,
+  x : String,
+  lo : Expr,
+  hi : Expr,
+) -> Expr raise EvalError {
+  let real = (e : Expr) => match @expr.to_double(@expr.evalf(e)) {
+    Some(v) if !v.is_nan() && !v.is_inf() => Some(v)
+    _ => None
+  }
+  guard real(lo) is Some(l) && real(hi) is Some(h) && l < h else {
+    return @calc.integrate_definite(f, x, lo, hi)
+  }
+  let (_, d) = @poly.together(f).numer_denom()
+  let inside : Array[(Double, Expr)] = []
+  if @expr.has_symbol(d, x) {
+    let points = match @solve.solve(d, x) {
+      Some(rs) => rs
+      None =>
+        match @poly.coeffs_in(@poly.expand(d), Sym(x)) {
+          Some(cs) => @solve.numeric_roots(cs).unwrap_or([])
+          None => []
+        }
+    }
+    for p in points {
+      match real(p) {
+        Some(v) if v > l && v < h && !inside.iter().any(q => q.0 == v) =>
+          inside.push((v, p))
+        _ => ()
+      }
+    }
+  }
+  if inside.length() == 0 {
+    return @calc.integrate_definite(f, x, lo, hi)
+  }
+  inside.sort_by((p, q) => p.0.compare(q.0))
+  let cuts = [lo, ..inside.map(p => p.1), hi]
+  let parts : Array[Expr] = []
+  for i in 0..<(cuts.length() - 1) {
+    let part = @calc.integrate_definite(f, x, cuts[i], cuts[i + 1])
+    if @expr.has_fn(part, "Integral") {
+      return Fn("Integral", [f, Sym(x), lo, hi])
+    }
+    parts.push(part)
+  }
+  let total = @expr.add(parts)
+  if total.is_nan() {
+    raise EvalError(
+      "integrate: the integral does not converge: the integrand has a pole at \{x} = \{@expr.to_text(inside[0].1)} inside the interval",
+    )
+  }
+  total
 }
 
 ///|
@@ -606,13 +679,19 @@ fn Session::builtin(
       let x = main_var(a[0], a, 1, name)
       match a.length() {
         1 | 2 => thread(a[0], e => @calc.integrate(e, x))
-        4 => thread(a[0], e => @calc.integrate_definite(e, x, a[2], a[3]))
+        4 => thread(a[0], e => definite_integral(e, x, a[2], a[3]))
         _ => raise EvalError("integrate expects (f, x) or (f, x, a, b)")
       }
     }
     "nintegrate" | "NIntegrate" | "quad" => {
       arity(name, a, 4, 4)
       let x = sym_name(a[1], "the variable of nintegrate")
+      let others = @expr.free_symbols(a[0]).filter(s => s != x)
+      if others.length() > 0 {
+        raise EvalError(
+          "nintegrate: the integrand depends on \{others.join(", ")} besides \{x}; give them values first",
+        )
+      }
       let v = @calc.nintegrate(a[0], x, a[2], a[3])
       if v.is_nan() {
         raise EvalError(
@@ -794,6 +873,11 @@ fn Session::builtin(
     // --- numerics ------------------------------------------------------
     "N" | "evalf" | "float" | "numeric" => {
       arity(name, a, 1, 2)
+      if a.length() == 2 {
+        raise EvalError(
+          "\{name}: numbers are IEEE doubles, with about 15 significant digits; other precisions are not available",
+        )
+      }
       thread(a[0], v => @expr.evalf(v))
     }
     "factorint" => {
@@ -822,8 +906,18 @@ fn Session::builtin(
     }
     "mod" => {
       arity(name, a, 2, 2)
+      match (a[0], a[1]) {
+        (List(xs), List(ms)) if xs.length() == ms.length() =>
+          return List(xs.mapi((i, x) => self.builtin("mod", [x, ms[i]])))
+        (List(xs), m) => return List(xs.map(x => self.builtin("mod", [x, m])))
+        (x, List(ms)) => return List(ms.map(m => self.builtin("mod", [x, m])))
+        _ => ()
+      }
       match (integer_of(a[0]), integer_of(a[1])) {
         (Some(x), Some(m)) if !m.is_zero() => Expr::integer(x.fmod(m))
+        _ if a[0] is Num(x) && a[1] is Num(m) && !m.is_zero() =>
+          // Exact for fractions: x - m floor(x/m).
+          Num(x - m * @num.Rational::from_integer((x / m).floor()))
         _ =>
           match
             (
@@ -838,12 +932,45 @@ fn Session::builtin(
     "powmod" => {
       arity(name, a, 3, 3)
       match (integer_of(a[0]), integer_of(a[1]), integer_of(a[2])) {
-        (Some(b), Some(e), Some(m)) if !e.is_neg() && !m.is_zero() =>
-          Expr::integer(b.powmod(e, m))
-        _ =>
-          raise EvalError(
-            "powmod expects integers (base, exponent >= 0, modulus)",
-          )
+        (Some(b), Some(e), Some(m)) if !m.is_zero() =>
+          if e.is_neg() {
+            match b.modinv(m) {
+              Some(inv) => Expr::integer(inv.powmod(e.neg(), m))
+              None =>
+                raise EvalError(
+                  "powmod: \{b} has no inverse modulo \{m}, so negative powers are undefined",
+                )
+            }
+          } else {
+            Expr::integer(b.powmod(e, m))
+          }
+        _ => raise EvalError("powmod expects integers (base, exponent, modulus)")
+      }
+    }
+    // --- logic -------------------------------------------------------
+    "and" | "or" => {
+      arity(name, a, 1, 1000)
+      // Decided by any false (and) or true (or) argument; otherwise by all.
+      let deciding = name == "or"
+      let undecided : Array[Expr] = []
+      for v in a {
+        match bool_of(v) {
+          Some(b) if b == deciding => return Bool(deciding)
+          Some(_) => ()
+          None => undecided.push(v)
+        }
+      }
+      match undecided {
+        [] => Bool(!deciding)
+        [v] => v
+        vs => Fn(name, vs)
+      }
+    }
+    "not" => {
+      arity(name, a, 1, 1)
+      match bool_of(a[0]) {
+        Some(b) => Bool(!b)
+        None => Fn("not", a)
       }
     }
     // --- lists & equations --------------------------------------------
@@ -1024,8 +1151,20 @@ fn Session::builtin(
     }
     "total" => {
       arity(name, a, 1, 1)
+      // A list of vectors (or matrices) is summed element by element.
+      fn sum(xs : Array[Expr]) -> Expr {
+        match xs {
+          [List(first), ..] if xs.iter().all(x => x is List(ys) && ys.length() == first.length()) =>
+            List(
+              Array::makei(first.length(), i => {
+                sum(xs.map(x => if x is List(ys) { ys[i] } else { x }))
+              }),
+            )
+          _ => @expr.add(xs)
+        }
+      }
       match a[0] {
-        List(xs) => @expr.add(xs)
+        List(xs) => sum(xs)
         _ => raise EvalError("total expects a list")
       }
     }
@@ -1041,13 +1180,27 @@ fn Session::builtin(
         "reverse" => List(xs.rev())
         "sort" => {
           let ys = xs.copy()
-          ys.sort_by((u, v) => {
-            match
-              (@expr.to_double(@expr.evalf(u)), @expr.to_double(@expr.evalf(v))) {
-              (Some(p), Some(q)) => p.compare(q)
-              _ => @expr.cmp(u, v)
+          // Numbers by value, lists lexicographically, the rest canonically.
+          fn order(u : Expr, v : Expr) -> Int {
+            match (u, v) {
+              (List(p), List(q)) => {
+                for i in 0..<(if p.length() < q.length() { p.length() } else { q.length() }) {
+                  let c = order(p[i], q[i])
+                  if c != 0 {
+                    return c
+                  }
+                }
+                p.length().compare(q.length())
+              }
+              _ =>
+                match
+                  (@expr.to_double(@expr.evalf(u)), @expr.to_double(@expr.evalf(v))) {
+                  (Some(p), Some(q)) => p.compare(q)
+                  _ => @expr.cmp(u, v)
+                }
             }
-          })
+          }
+          ys.sort_by(order)
           List(ys)
         }
         _ => {
@@ -1321,6 +1474,9 @@ fn Session::builtin(
     }
     "root" => {
       arity(name, a, 2, 2)
+      if a[1].is_zero() {
+        raise EvalError("root: the 0-th root is undefined")
+      }
       @expr.pow(a[0], @expr.div(@expr.one, a[1]))
     }
     _ =>

@@ -78,8 +78,29 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.mouse.click(pt.x, pt.y);
   await p.keyboard.up('Control');
   await p.waitForSelector('body.help-open');
-  const helpExact = await p.$eval('#help-body dt.exact', d => d.textContent);
-  assert(helpExact.startsWith('eigenvals(M: matrix)'), 'Ctrl+click on a builtin opens Help: ' + helpExact);
+  await p.waitForSelector('#help-body .ref-title');
+  const helpTitle = await p.$eval('#help-body .ref-title', d => d.textContent);
+  assert(helpTitle === 'eigenvals', 'Ctrl+click on a builtin opens its reference page: ' + helpTitle);
+  // The page's examples are run and rendered as math, and formulas as MathML.
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-example .ref-out .out math'), null, { timeout: 10000 });
+  const refInfo = await p.evaluate(() => ({
+    examples: document.querySelectorAll('#help-body .ref-example').length,
+    math: document.querySelectorAll('#help-body .ref-text math').length,
+    groups: [...document.querySelectorAll('#help-body .ref-group > summary')].map(s => s.textContent),
+  }));
+  assert(refInfo.examples > 3 && refInfo.math > 0 && refInfo.groups[0] === 'Basic examples', 'reference page: ' + JSON.stringify(refInfo));
+  // See also links to another page; Back returns.
+  await p.click('#help-body .ref-also a');
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-title')?.textContent !== 'eigenvals');
+  const other = await p.$eval('#help-body .ref-title', d => d.textContent);
+  await p.click('#help-body .ref-nav button');
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-title')?.textContent === 'eigenvals');
+  assert(true, 'see also opens ' + other + ', Back returns');
+  // A topic overview.
+  await p.click('#help-body .ref-crumb a');
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-crumb')?.textContent === 'Guide');
+  const topic = await p.$eval('#help-body .ref-title', d => d.textContent);
+  assert(topic === 'Linear algebra', 'topic overview: ' + topic);
   await p.click('#help-close');
   await p.fill('#help-filter', '');
   // New cell at end with completion and error.
@@ -144,8 +165,9 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.keyboard.type('integrate(x, x');
   await p.keyboard.press('F1');
   await p.waitForSelector('body.help-open');
-  const exact = await p.$eval('#help-body dt.exact', d => d.textContent);
-  assert(exact.startsWith('integrate(f: expr, x: symbol, a?: expr, b?: expr)'), 'F1 shows integrate: ' + exact);
+  await p.waitForSelector('#help-body .ref-title');
+  const exact = await p.$eval('#help-body .ref-title', d => d.textContent);
+  assert(exact === 'integrate', 'F1 opens the page of integrate: ' + exact);
   await p.fill('#help-filter', 'eigen');
   const found = await p.$$eval('#help-body dt .sig', l => l.map(x => x.textContent));
   assert(found.includes('eigenvals(M: matrix)') && found.includes('neigenvals(M: matrix)'), 'help search: ' + found.join(', '));

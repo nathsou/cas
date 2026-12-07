@@ -5,6 +5,8 @@
 import { loadKernel } from './load-kernel.js';
 import { Plot, ComplexPlot } from './plot.js';
 import { LANGUAGE } from './docs.js';
+import { TOPICS, parseTopic, section, usage, seeAlso } from './reference.js';
+import { texToMathML } from './tex.js';
 
 // The kernel runs in a worker; the page loads it too, for documentation,
 // previews and dependency analysis. ?kernel=js or ?kernel=wasm picks a build.
@@ -152,10 +154,12 @@ function mathml(src, inline) {
   } catch { return `<code>${esc(src)}</code>`; }
 }
 
-function inlineMd(s) {
+// `math` renders a formula: the notebook's text cells use the input
+// language, the reference manual LaTeX.
+function inlineMd(s, math = mathml) {
   const parts = [];
   s = s.replace(/\$\$([^$]+)\$\$|\$([^$\n]+)\$|`([^`]+)`/g, (_, block, inl, code) => {
-    parts.push(code != null ? `<code>${esc(code)}</code>` : mathml(block ?? inl, block == null));
+    parts.push(code != null ? `<code>${esc(code)}</code>` : math(block ?? inl, block == null));
     return `\u0000${parts.length - 1}\u0000`;
   });
   s = esc(s)
@@ -165,21 +169,21 @@ function inlineMd(s) {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => parts[+i]);
 }
 
-function markdown(src) {
+function markdown(src, math = mathml) {
   const lines = src.split('\n');
   let html = '', list = null, para = [];
   const flush = () => {
-    if (para.length) { html += `<p>${inlineMd(para.join(' '))}</p>`; para = []; }
+    if (para.length) { html += `<p>${inlineMd(para.join(' '), math)}</p>`; para = []; }
     if (list) { html += `</${list}>`; list = null; }
   };
   for (const line of lines) {
     let m;
-    if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flush(); html += `<h${m[1].length + 1}>${inlineMd(m[2])}</h${m[1].length + 1}>`; }
+    if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flush(); html += `<h${m[1].length + 1}>${inlineMd(m[2], math)}</h${m[1].length + 1}>`; }
     else if ((m = line.match(/^\s*[-*]\s+(.*)$/)) || (m = line.match(/^\s*\d+[.)]\s+(.*)$/))) {
       const kind = /^\s*\d/.test(line) ? 'ol' : 'ul';
-      if (para.length) { html += `<p>${inlineMd(para.join(' '))}</p>`; para = []; }
+      if (para.length) { html += `<p>${inlineMd(para.join(' '), math)}</p>`; para = []; }
       if (list !== kind) { if (list) html += `</${list}>`; html += `<${kind}>`; list = kind; }
-      html += `<li>${inlineMd(m[1])}</li>`;
+      html += `<li>${inlineMd(m[1], math)}</li>`;
     } else if (/^\s*$/.test(line)) flush();
     else { if (list) { html += `</${list}>`; list = null; } para.push(line); }
   }
@@ -999,6 +1003,22 @@ function toast(msg, action, fn) {
   setTimeout(() => t.remove(), action ? 5600 : 2800);
 }
 
+// The reference manual (web/reference/*.md), loaded on first use.
+let reference = null;
+function loadReference() {
+  reference ??= Promise.all(TOPICS.map(async (file) => {
+    const r = await fetch(new URL(`./reference/${file}.md`, import.meta.url));
+    if (!r.ok) throw new Error(`reference/${file}.md: HTTP ${r.status}`);
+    return parseTopic(await r.text(), file);
+  })).then((topics) => {
+    const pages = new Map();
+    for (const t of topics) for (const p of t.pages) pages.set(p.name, { topic: t, page: p });
+    return { topics, pages };
+  });
+  reference.catch(() => { reference = null; });
+  return reference;
+}
+
 function buildHelp() {
   const panel = $('#help-body');
   const filter = $('#help-filter');
@@ -1008,8 +1028,33 @@ function buildHelp() {
     if (!g) groups.push(g = { name: d.group, items: [] });
     g.items.push(d);
   }
+  // The view: null for the index, { page: name } or { topic: file }.
+  let view = null;
+  const history = [];
+  let token = 0; // bumped on every render, to cancel a page's live examples
+  const open = (v) => {
+    history.push(view);
+    view = v;
+    filter.value = '';
+    show();
+  };
+  const back = () => { view = history.length ? history.pop() : null; show(); };
+  const home = () => { history.length = 0; view = null; show(); };
+  const show = () => {
+    token++;
+    document.body.classList.add('help-open');
+    document.body.classList.toggle('help-page', view != null);
+    panel.scrollTop = 0;
+    if (view) renderView(view, token); else renderIndex();
+  };
+  const openGroup = async (g) => {
+    const ref = await loadReference();
+    const hit = ref.pages.get(g.items[0].name);
+    if (hit) open({ topic: hit.topic.file });
+  };
+
   const example = (src) => h('code', { class: 'example', title: 'Run in a new cell', onclick: () => tryExample(src) }, src);
-  const render = () => {
+  const renderIndex = () => {
     const q = filter.value.trim().toLowerCase();
     const hit = (...texts) => !q || texts.some((t) => t.toLowerCase().includes(q));
     panel.replaceChildren();
@@ -1028,10 +1073,11 @@ function buildHelp() {
     for (const g of groups) {
       const shown = g.items.filter((d) => hit(d.name, d.desc, d.group, ...d.aliases));
       if (!shown.length) continue;
-      panel.append(h('h3', {}, g.name));
+      panel.append(h('h3', {}, h('a', { href: '#', class: 'ref-link', title: `Overview of ${g.name}`, onclick: (e) => { e.preventDefault(); openGroup(g); } }, g.name)));
       const dl = h('dl');
       for (const d of shown) {
-        const dt = h('dt', { id: `doc-${d.name}`, class: d === exact ? 'exact' : '' }, h('span', { class: 'sig' }, d.sig));
+        const dt = h('dt', { id: `doc-${d.name}`, class: d === exact ? 'exact' : '' },
+          h('a', { href: '#', class: 'sig ref-link', title: 'Open the reference page', onclick: (e) => { e.preventDefault(); open({ page: d.name }); } }, d.sig));
         if (d.aliases.length) dt.append(h('span', { class: 'aliases' }, ` also ${d.aliases.join(', ')}`));
         dl.append(dt, h('dd', {}, d.desc, d.example ? h('div', {}, example(d.example)) : null));
       }
@@ -1041,21 +1087,149 @@ function buildHelp() {
     if (!panel.children.length) panel.append(h('p', { class: 'help-note' }, 'No function matches.'));
     else if (!q) panel.append(keys);
   };
+
+  // --- reference pages -----------------------------------------------------
+  const tex = (src, inline) => texToMathML(src, !inline);
+  // Markdown with LaTeX formulas; `name` in backticks links to its page.
+  const prose = (md, ref) => {
+    const div = h('div', { class: 'ref-text' });
+    div.innerHTML = markdown(md, tex);
+    for (const c of div.querySelectorAll('code')) {
+      const d = docFor.get(c.textContent);
+      if (d && ref.pages.has(d.name) && d.name !== view?.page) {
+        c.classList.add('ref-link');
+        c.title = `Open the page of ${d.name}`;
+        c.onclick = () => open({ page: d.name });
+      }
+    }
+    return div;
+  };
+  // An example block: inputs that run in the notebook, and their outputs,
+  // first as recorded, then as the page's own kernel renders them.
+  const exampleBlock = (items, blocks) => {
+    const box = h('div', { class: 'ref-example' });
+    const outs = [];
+    items.forEach((it, k) => {
+      const src = items.slice(0, k + 1).map((x) => x.input).join('\n');
+      box.append(h('div', { class: 'ref-in', title: 'Run in a new cell (with the inputs above it)', onclick: () => tryExample(src) },
+        h('span', { class: 'ref-prompt' }, 'In'), h('code', {}, it.input)));
+      const out = h('div', { class: 'ref-out' }, it.output.length ? h('pre', { class: 'ref-recorded' }, it.output.join('\n')) : null);
+      outs.push(out);
+      box.append(out);
+    });
+    blocks.push({ items, outs });
+    return box;
+  };
+  const renderNodes = (nodes, into, ref, blocks) => {
+    for (const n of nodes) {
+      if (n.kind === 'text') into.append(prose(n.md, ref));
+      else if (n.kind === 'example') into.append(exampleBlock(n.items, blocks));
+    }
+  };
+  // Runs the examples one block at a time, each in a fresh session, so that
+  // the page stays responsive; stops when the page is left.
+  const runBlocks = (blocks, my) => {
+    let i = 0;
+    const step = () => {
+      if (my !== token) return;
+      if (i >= blocks.length) { K.kernel_reset(); return; }
+      const b = blocks[i++];
+      try {
+        K.kernel_reset();
+        b.items.forEach((it, k) => {
+          const res = JSON.parse(K.kernel_eval(it.input));
+          const kids = (res.outputs || []).map(renderOutput);
+          if (res.error) kids.push(h('div', { class: 'out-error' }, h('strong', {}, 'Error'), ' ', res.error.message));
+          b.outs[k].replaceChildren(...kids);
+        });
+      } catch { /* keep the recorded text */ }
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 50);
+  };
+  const nav = () => h('div', { class: 'ref-nav' },
+    h('button', { onclick: back, title: 'Back' }, '← Back'),
+    h('button', { onclick: home, title: 'The list of functions' }, 'All functions'));
+  const topicLink = (t) => h('a', { href: '#', class: 'ref-link', onclick: (e) => { e.preventDefault(); open({ topic: t.file }); } }, t.title);
+
+  const renderView = async (v, my) => {
+    panel.replaceChildren(h('p', { class: 'help-note' }, 'Loading the reference…'));
+    let ref;
+    try { ref = await loadReference(); } catch (e) {
+      panel.replaceChildren(nav(), h('p', { class: 'help-note' }, `The reference could not be loaded: ${e.message}`));
+      return;
+    }
+    if (my !== token) return;
+    const art = h('article', { class: 'ref' }, nav());
+    const blocks = [];
+    if (v.page) {
+      const hit = ref.pages.get(v.page);
+      if (!hit) { art.append(h('p', { class: 'help-note' }, `No reference page for ${v.page}.`)); panel.replaceChildren(art); return; }
+      const { topic, page } = hit;
+      const d = docFor.get(page.name);
+      art.append(h('div', { class: 'ref-crumb' }, topicLink(topic)), h('h2', { class: 'ref-title' }, page.name));
+      if (d?.aliases.length) art.append(h('div', { class: 'ref-aliases' }, `Also: ${d.aliases.join(', ')}`));
+      const use = h('div', { class: 'ref-usage' });
+      renderNodes(usage(page), use, ref, blocks);
+      art.append(use);
+      const details = section(page, 'Details');
+      if (details.length) {
+        art.append(h('h3', {}, 'Details'));
+        renderNodes(details, art, ref, blocks);
+      }
+      const ex = section(page, 'Examples');
+      if (ex.length) {
+        art.append(h('h3', {}, 'Examples'));
+        let into = art;
+        let first = true;
+        for (const n of ex) {
+          if (n.kind === 'heading') {
+            into = h('details', { class: 'ref-group', open: first }, h('summary', {}, n.text));
+            first = false;
+            art.append(into);
+          } else renderNodes([n], into, ref, blocks);
+        }
+      }
+      const also = seeAlso(page).filter((n) => ref.pages.has(n));
+      if (also.length) {
+        art.append(h('h3', {}, 'See also'), h('p', { class: 'ref-also' },
+          also.flatMap((n, k) => [k ? ', ' : null, h('a', { href: '#', class: 'ref-link', onclick: (e) => { e.preventDefault(); open({ page: n }); } }, h('code', {}, n))])));
+      }
+    } else {
+      const t = ref.topics.find((x) => x.file === v.topic);
+      art.append(h('div', { class: 'ref-crumb' }, 'Guide'), h('h2', { class: 'ref-title' }, t.title));
+      renderNodes(t.intro, art, ref, blocks);
+      art.append(h('h3', {}, 'Functions'));
+      art.append(h('dl', {}, t.pages.flatMap((p) => [
+        h('dt', {}, h('a', { href: '#', class: 'sig ref-link', onclick: (e) => { e.preventDefault(); open({ page: p.name }); } }, docFor.get(p.name)?.sig ?? p.name)),
+        h('dd', {}, docFor.get(p.name)?.desc ?? '')])));
+    }
+    panel.replaceChildren(art);
+    runBlocks(blocks, my);
+  };
+
   const keys = h('div', {}, h('h3', {}, 'Keys'), h('dl', {},
     h('dt', {}, 'Shift+Enter'), h('dd', {}, 'Run the cell and go to the next one.'),
     h('dt', {}, 'Ctrl+Enter'), h('dd', {}, 'Run the cell and stay.'),
     h('dt', {}, 'Alt+Enter'), h('dd', {}, 'Run and insert a cell below.'),
     h('dt', {}, 'Tab / Ctrl+Space'), h('dd', {}, 'Complete a name; suggestions also appear as you type.'),
-    h('dt', {}, 'F1'), h('dd', {}, 'Show the documentation of the function under the caret.'),
-    h('dt', {}, `${MOD_KEY}-click / F12`), h('dd', {}, 'Go to the definition of a name (Help for builtins). Hover a name for its documentation.'),
+    h('dt', {}, 'F1'), h('dd', {}, 'Open the reference page of the function under the caret.'),
+    h('dt', {}, `${MOD_KEY}-click / F12`), h('dd', {}, 'Go to the definition of a name (its reference page for builtins). Hover a name for its documentation.'),
     h('dt', {}, '↑ / ↓ at the edges'), h('dd', {}, 'Move between cells.'),
     h('dt', {}, 'Esc'), h('dd', {}, 'Close a popup, then leave the editor.')));
-  filter.addEventListener('input', render);
-  render();
+  filter.addEventListener('input', () => {
+    if (view) { history.length = 0; view = null; token++; document.body.classList.remove('help-page'); }
+    renderIndex();
+  });
+  renderIndex();
+  // Opens the reference page of a builtin, or searches for `name`.
   return (name) => {
+    const d = docFor.get(name);
+    if (d) { history.length = 0; view = null; open({ page: d.name }); return; }
+    history.length = 0;
+    view = null;
     filter.value = name;
-    render();
-    document.body.classList.add('help-open');
+    show();
   };
 }
 

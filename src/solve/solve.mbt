@@ -368,7 +368,10 @@ fn system_rec(
   if depth > 6 {
     return None
   }
-  let fs = fs.map(@poly.cancel).filter(f => !f.is_zero())
+  // Substitution can leave fractions: keep their numerators.
+  let fs = fs
+    .map(f => @poly.cancel(f).numer_denom().0)
+    .filter(f => !f.is_zero())
   if fs.length() == 0 {
     return Some([Map([])])
   }
