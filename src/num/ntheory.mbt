@@ -87,7 +87,7 @@ pub fn Integer::mod_small(self : Integer, p : Int32) -> Int32 {
 
 ///|
 pub fn Integer::powmod(self : Integer, e : Integer, m : Integer) -> Integer {
-  Integer::from_big(self.to_big().pow(e.to_big(), modulus=m.to_big()))
+  Integer::from_big(big_powmod(self.to_big(), e.to_big(), m.to_big()))
 }
 
 ///|

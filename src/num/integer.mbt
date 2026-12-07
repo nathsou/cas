@@ -7,20 +7,20 @@
 #derive(Eq, Hash)
 pub(all) enum Integer {
   Small(Int32)
-  Big(BigInt)
+  Big(Big)
 }
 
 ///|
-let big_min_int : BigInt = BigInt::from_int(-2147483648)
+let big_min_int : Big = big_of_int(-2147483648)
 
 ///|
-let big_max_int : BigInt = BigInt::from_int(2147483647)
+let big_max_int : Big = big_of_int(2147483647)
 
 ///|
 /// Normalizes a `BigInt` into the canonical `Integer` representation.
-pub fn Integer::from_big(b : BigInt) -> Integer {
-  if b >= big_min_int && b <= big_max_int {
-    Small(b.to_int())
+fn Integer::from_big(b : Big) -> Integer {
+  if big_compare(b, big_min_int) >= 0 && big_compare(b, big_max_int) <= 0 {
+    Small(big_to_int(b))
   } else {
     Big(b)
   }
@@ -36,14 +36,22 @@ pub fn Integer::from_int64(i : Int64) -> Integer {
   if i >= -2147483648L && i <= 2147483647L {
     Small(i.to_int())
   } else {
-    Big(BigInt::from_int64(i))
+    // hi * 2^32 + lo, with Int32 parts.
+    let hi = (i >> 32).to_int()
+    let lo = (i & 0xFFFFFFFFL).to_int()
+    let lo_big = if lo < 0 {
+      big_add(big_of_int(lo), big_shl(big_of_int(1), 32))
+    } else {
+      big_of_int(lo)
+    }
+    Big(big_add(big_shl(big_of_int(hi), 32), lo_big))
   }
 }
 
 ///|
-pub fn Integer::to_big(self : Integer) -> BigInt {
+fn Integer::to_big(self : Integer) -> Big {
   match self {
-    Small(i) => BigInt::from_int(i)
+    Small(i) => big_of_int(i)
     Big(b) => b
   }
 }
@@ -77,7 +85,7 @@ pub fn Integer::is_small(self : Integer) -> Bool {
 pub fn Integer::sign(self : Integer) -> Int32 {
   match self {
     Small(i) => if i > 0 { 1 } else if i < 0 { -1 } else { 0 }
-    Big(b) => if b > BigInt::from_int(0) { 1 } else { -1 }
+    Big(b) => if big_compare(b, big_of_int(0)) > 0 { 1 } else { -1 }
   }
 }
 
@@ -90,7 +98,7 @@ pub fn Integer::is_neg(self : Integer) -> Bool {
 pub fn Integer::is_even(self : Integer) -> Bool {
   match self {
     Small(i) => (i & 1) == 0
-    Big(b) => (b % BigInt::from_int(2)).is_zero()
+    Big(b) => big_is_even(b)
   }
 }
 
@@ -106,7 +114,7 @@ pub fn Integer::to_int(self : Integer) -> Int32? {
 pub fn Integer::to_double(self : Integer) -> Double {
   match self {
     Small(i) => i.to_double()
-    Big(b) => b.to_double()
+    Big(b) => big_to_double(b)
   }
 }
 
@@ -117,21 +125,21 @@ pub fn Integer::add(self : Integer, other : Integer) -> Integer {
       let s = a + b
       // Overflow iff both operands share a sign that the sum does not.
       if ((a ^ s) & (b ^ s)) < 0 {
-        Big(BigInt::from_int(a) + BigInt::from_int(b))
+        Big(big_add(big_of_int(a), big_of_int(b)))
       } else {
         Small(s)
       }
     }
-    _ => Integer::from_big(self.to_big() + other.to_big())
+    _ => Integer::from_big(big_add(self.to_big(), other.to_big()))
   }
 }
 
 ///|
 pub fn Integer::neg(self : Integer) -> Integer {
   match self {
-    Small(-2147483648) => Big(BigInt::from_int64(2147483648L))
+    Small(-2147483648) => Big(big_neg(big_of_int(-2147483648)))
     Small(a) => Small(-a)
-    Big(b) => Integer::from_big(-b)
+    Big(b) => Integer::from_big(big_neg(b))
   }
 }
 
@@ -150,10 +158,10 @@ pub fn Integer::mul(self : Integer, other : Integer) -> Integer {
       if p >= -2147483648.0 && p <= 2147483647.0 {
         Small(a * b)
       } else {
-        Integer::from_big(BigInt::from_int(a) * BigInt::from_int(b))
+        Integer::from_big(big_mul(big_of_int(a), big_of_int(b)))
       }
     }
-    _ => Integer::from_big(self.to_big() * other.to_big())
+    _ => Integer::from_big(big_mul(self.to_big(), other.to_big()))
   }
 }
 
@@ -170,7 +178,7 @@ pub fn Integer::abs(self : Integer) -> Integer {
 pub fn Integer::compare(self : Integer, other : Integer) -> Int32 {
   match (self, other) {
     (Small(a), Small(b)) => a.compare(b)
-    _ => self.to_big().compare(other.to_big())
+    _ => big_compare(self.to_big(), other.to_big())
   }
 }
 
@@ -209,8 +217,8 @@ pub fn Integer::tdivrem(self : Integer, d : Integer) -> (Integer, Integer) {
     _ => {
       let a = self.to_big()
       let b = d.to_big()
-      let q = a / b
-      (Integer::from_big(q), Integer::from_big(a - q * b))
+      let q = big_div(a, b)
+      (Integer::from_big(q), Integer::from_big(big_sub(a, big_mul(q, b))))
     }
   }
 }
@@ -342,7 +350,7 @@ pub fn Integer::bit_length(self : Integer) -> Int32 {
   match self {
     // Int32 operations only: on JavaScript, Int64 is emulated with BigInt.
     Small(i) => 32 - (if i < 0 { i.reinterpret_as_uint().lnot() + 1 } else { i.reinterpret_as_uint() }).clz()
-    Big(b) => b.abs().bit_length()
+    Big(b) => big_bit_length(b)
   }
 }
 
@@ -403,7 +411,7 @@ pub fn Integer::iroot(n : Integer, k : Int32) -> Integer {
 
 ///|
 pub fn Integer::shl(self : Integer, k : Int32) -> Integer {
-  Integer::from_big(self.to_big() << k)
+  Integer::from_big(big_shl(self.to_big(), k))
 }
 
 ///|
@@ -421,7 +429,7 @@ pub fn Integer::exact_root(n : Integer, k : Int32) -> Integer? {
 pub fn Integer::to_string(self : Integer) -> String {
   match self {
     Small(i) => i.to_string()
-    Big(b) => b.to_string()
+    Big(b) => big_to_string(b)
   }
 }
 

@@ -3,4 +3,5 @@ target/
 .mooncakes/
 node_modules/
 web/kernel.js
+web/kernel.wasm
 *.log

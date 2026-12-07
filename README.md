@@ -28,7 +28,7 @@ pi^2/6
 You need the MoonBit toolchain ([install guide](https://www.moonbitlang.com/download)) and Node.js 18 or later.
 
 ```bash
-./scripts/build.sh          # compile the kernel to web/kernel.js
+./scripts/build.sh          # compile the kernel to web/kernel.js and web/kernel.wasm
 ```
 
 ```bash
@@ -39,7 +39,7 @@ node scripts/serve.mjs      # notebook at http://localhost:8080/
 node scripts/repl.mjs       # interactive terminal REPL
 ```
 
-The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input.
+The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input. It uses the WebAssembly kernel where Node supports it (Node 22 or later); `CAS_KERNEL=js` forces the JavaScript one.
 
 ## Hosting
 
@@ -122,9 +122,9 @@ src/
   calc/     derivatives, series, limits, integrals, sums, simplification
   solve/    equations and systems, numerical roots, linear algebra
   lang/     parser and evaluator for the notebook language
-  kernel/   JSON protocol exported to JavaScript
-web/        notebook (app.js), plots (plot.js), worker (worker.js)
-scripts/    build, static server, REPL, tests
+  kernel/   JSON protocol exported to JavaScript and WebAssembly
+web/        notebook (app.js), plots (plot.js), worker (worker.js), kernel loaders
+scripts/    build, static server, REPL, tests, benchmarks
 ```
 
 - **Canonical forms.** Building an expression puts it in a canonical form: sums and products are flattened and sorted, like terms are collected, and numbers are folded. Expressions that differ only in the order of their terms are therefore structurally equal, which makes comparison cheap. Deeper rewriting, such as expanding products, happens only when you ask for it.
@@ -136,19 +136,56 @@ scripts/    build, static server, REPL, tests
 - **Prime counting** uses the Lucy Hedgehog algorithm (about n^(3/4) operations); `prime(n)` inverts it with a bracketing estimate and finishes with a segmented sieve. Modular square roots use Tonelli–Shanks, discrete logarithms baby-step giant-step, and `crt` also accepts moduli that are not coprime.
 - **Numerics** use tanh-sinh quadrature, Aberth's method for all polynomial roots, and Newton's method with a secant fallback.
 
+## Performance
+
+The kernel is compiled twice. `web/kernel.wasm` (wasm-gc, about 410 KB) runs where the browser supports WebAssembly GC and the JS String Builtins: Chrome 130, Firefox 134, Node 22 and later. Elsewhere the notebook falls back to `web/kernel.js` (about 2 MB). The status pill's tooltip shows which build is running, and `?kernel=js` or `?kernel=wasm` in the URL forces one.
+
+On WebAssembly, small integers are machine integers inside the module. Big integers are the engine's own `BigInt`, imported from JavaScript (`src/num/big_wasm.mbt`), because its multiplication and division are much faster on large numbers than code compiled to WebAssembly. On JavaScript, MoonBit's `BigInt` already is the engine's.
+
+`node scripts/bench.mjs` times representative workloads (`--kernel ../web/kernel-wasm.js` for the WebAssembly build). Here are the medians in milliseconds, in Node 22, before this round of work and now:
+
+| Workload | Before | JavaScript | WebAssembly |
+| --- | ---: | ---: | ---: |
+| `expand((x + y + z + 1)^12)` | 25.5 | 26.7 | 15.1 |
+| `factor` of a degree-14 product | 5.7 | 5.4 | 2.6 |
+| `integrate(x^3 exp(x) sin(x), x)` | 2.9 | 3.4 | 1.3 |
+| `series(tan(x), x, 0, 14)` | 2.8 | 3.1 | 1.5 |
+| `inv` of a 6×6 Hilbert matrix | 1.9 | 3.1 | 0.8 |
+| `simplify((sin(x)^2 + cos(x)^2)^3 + (x^2 - 1)/(x - 1))` | 5781 | 1.2 | 0.5 |
+| `length(digits(3000!))` | 20.8 | 1.3 | 0.8 |
+| `fib(18)`, naive recursion | 25.5 | 5.4 | 2.5 |
+| `map(t -> t^2 + 1, range(20000))` | 34.3 | 20.5 | 10.9 |
+| `seq(k^2, k, 1, 20000)` | 61.4 | 14.2 | 8.8 |
+| tail-recursive loop, 100 000 steps | stack overflow | 56.0 | 36.3 |
+| all 29 workloads | 6247 | 313 | 225 |
+
+What made the difference:
+
+- WebAssembly runs the symbolic code (canonical forms, polynomials, linear algebra) 2 to 3 times faster than the JavaScript build.
+- Multivariate factoring recognizes polynomials of degree 1 in some variable with coprime coefficients as irreducible, without Kronecker substitution. That case once cost 6 seconds inside `simplify`.
+- Distinct-degree factorization computes Frobenius powers with a matrix, instead of a modular exponentiation for each degree.
+- The evaluator handles arithmetic on exact numbers directly, runs tail calls as loops, and keeps its hot functions small, because their stack frames are paid at each level of recursion.
+- `digits` converts in large chunks, and small-integer helpers avoid `Int64`, which JavaScript emulates with `BigInt`.
+
 ## Tests
 
 ```bash
-moon test                         # unit tests of each MoonBit package
+moon test                         # unit tests of each MoonBit package (JavaScript target)
 ```
 
 ```bash
-node scripts/e2e.mjs              # 150+ end-to-end checks of the compiled kernel
+node scripts/e2e.mjs              # 180+ end-to-end checks of the compiled kernel
 ```
 
 ```bash
-node scripts/browser-check.cjs    # drives the notebook in Chromium (needs Playwright)
+KERNEL=web/kernel-wasm.js node scripts/e2e.mjs   # the same checks on the WebAssembly build
 ```
+
+```bash
+node scripts/browser-check.cjs    # drives the notebook in Chromium (needs Playwright); add js or wasm to pick the kernel
+```
+
+The unit tests run on the JavaScript target: under `moon test --target wasm-gc`, the test runner does not provide the `BigInt` imports that the notebook's loader does.
 
 ## Limitations
 

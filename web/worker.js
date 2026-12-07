@@ -1,6 +1,8 @@
 // Runs the MoonBit kernel off the main thread. Long computations can be
 // stopped by terminating this worker.
-import * as K from './kernel.js';
+import { loadKernel } from './load-kernel.js';
+
+const { K, backend } = await loadKernel(new URL(import.meta.url).searchParams.get('kernel'));
 
 const ops = {
   eval: ({ src }) => {
@@ -25,4 +27,4 @@ self.onmessage = (ev) => {
   self.postMessage({ id, res });
 };
 
-self.postMessage({ id: 0, ready: true });
+self.postMessage({ id: 0, ready: true, backend });

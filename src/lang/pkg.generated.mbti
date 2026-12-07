@@ -16,6 +16,8 @@ pub fn binop(String, @expr.Expr, @expr.Expr) -> @expr.Expr raise EvalError
 
 pub let builtin_names : Array[String]
 
+pub let default_max_steps : Int32
+
 pub let docs : Array[FnDoc]
 
 pub fn find_doc(String) -> FnDoc?
@@ -85,6 +87,7 @@ pub struct Session {
   lambdas : Array[LambdaCode]
   mut depth : Int32
   mut quote_user : Bool
+  mut max_steps : Int32
 }
 pub fn Session::apply(Self, @expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise EvalError
 pub fn Session::defined_names(Self) -> Array[String]

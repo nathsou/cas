@@ -110,8 +110,8 @@ pub fn Rational::to_double(self : Rational) -> Double {
   if n.is_inf() || d.is_inf() {
     // Scale down both parts to avoid inf/inf.
     let shift = Int32::max(self.num.bit_length(), self.den.bit_length()) - 1000
-    let ns = Integer::from_big(self.num.to_big() >> shift).to_double()
-    let ds = Integer::from_big(self.den.to_big() >> shift).to_double()
+    let ns = Integer::from_big(big_shr(self.num.to_big(), shift)).to_double()
+    let ds = Integer::from_big(big_shr(self.den.to_big(), shift)).to_double()
     ns / ds
   } else {
     n / d

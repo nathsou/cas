@@ -65,7 +65,6 @@ pub fn Integer::factor_trial(Self, Int32) -> (Array[(Self, Int32)], Self)
 pub fn Integer::factorial(Int32) -> Self
 pub fn Integer::fdiv(Self, Self) -> Self
 pub fn Integer::fmod(Self, Self) -> Self
-pub fn Integer::from_big(@bigint.BigInt) -> Self
 pub fn Integer::from_int(Int32) -> Self
 pub fn Integer::from_int64(Int64) -> Self
 pub fn Integer::gcd(Self, Self) -> Self
@@ -97,7 +96,6 @@ pub fn Integer::sign(Self) -> Int32
 pub fn Integer::sqrt_mod_prime(Self, Self) -> Array[Self]
 pub fn Integer::sub(Self, Self) -> Self
 pub fn Integer::tdivrem(Self, Self) -> (Self, Self)
-pub fn Integer::to_big(Self) -> @bigint.BigInt
 pub fn Integer::to_double(Self) -> Double
 pub fn Integer::to_int(Self) -> Int32?
 pub fn Integer::to_string(Self) -> String

@@ -57,8 +57,11 @@ jobs:
       - name: Build the kernel
         run: ./scripts/build.sh
 
-      - name: End-to-end tests
+      - name: End-to-end tests (JavaScript kernel)
         run: node scripts/e2e.mjs
+
+      - name: End-to-end tests (WebAssembly kernel)
+        run: KERNEL=web/kernel-wasm.js node scripts/e2e.mjs
 
       - uses: actions/configure-pages@v5
 

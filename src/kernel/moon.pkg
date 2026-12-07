@@ -7,6 +7,10 @@ import {
 }
 
 options(
+  targets: {
+    "overflow_js.mbt": [ "js" ],
+    "overflow_wasm.mbt": [ "not", "js" ],
+  },
   link: {
     "js": {
       "exports": [
@@ -21,6 +25,21 @@ options(
         "kernel_cplot",
       ],
       "format": "esm",
+    },
+    "wasm-gc": {
+      "exports": [
+        "kernel_eval",
+        "kernel_reset",
+        "kernel_analyze",
+        "kernel_complete",
+        "kernel_docs",
+        "kernel_doc_types",
+        "kernel_preview",
+        "kernel_plot",
+        "kernel_cplot",
+      ],
+      "use-js-builtin-string": true,
+      "imported-string-constants": "_",
     },
   },
 )

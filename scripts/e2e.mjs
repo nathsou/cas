@@ -1,6 +1,7 @@
 // End-to-end checks of the compiled kernel (node scripts/e2e.mjs).
 // Each case runs in a fresh session; the last output's text must match.
-import * as K from '../web/kernel.js';
+// KERNEL=web/kernel-wasm.js runs the checks against the WebAssembly build.
+const K = await import(new URL(process.env.KERNEL ? '../' + process.env.KERNEL : '../web/kernel.js', import.meta.url));
 import { readdirSync, readFileSync } from 'node:fs';
 
 const cases = [

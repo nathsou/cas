@@ -1,3 +1,10 @@
 import {
   "moonbitlang/core/math",
 }
+
+options(
+  targets: {
+    "big_native.mbt": [ "not", "wasm-gc" ],
+    "big_wasm.mbt": [ "wasm-gc" ],
+  },
+)

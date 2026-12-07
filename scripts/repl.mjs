@@ -4,9 +4,12 @@
 //   echo 'factor(x^4-1)' | node scripts/repl.mjs
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
-import * as K from '../web/kernel.js';
+import { loadKernel } from '../web/load-kernel.js';
 import { asciiPlot } from '../web/plot.js';
 
+// The WebAssembly kernel where Node supports it; CAS_KERNEL=js forces the
+// JavaScript one.
+const { K } = await loadKernel(process.env.CAS_KERNEL);
 const tty = process.stdout.isTTY;
 const c = (code, s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
 let showLatex = false;

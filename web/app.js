@@ -2,9 +2,14 @@
 // No dependencies: math is rendered with native MathML, the kernel runs in a
 // Web Worker so long computations never freeze the page and can be stopped.
 
-import * as K from './kernel.js';
+import { loadKernel } from './load-kernel.js';
 import { Plot, ComplexPlot } from './plot.js';
 import { LANGUAGE } from './docs.js';
+
+// The kernel runs in a worker; the page loads it too, for documentation,
+// previews and dependency analysis. ?kernel=js or ?kernel=wasm picks a build.
+const KERNEL_PREF = new URLSearchParams(location.search).get('kernel');
+const { K } = await loadKernel(KERNEL_PREF);
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const h = (tag, attrs = {}, ...kids) => {
@@ -30,11 +35,13 @@ class Kernel {
   }
   start() {
     this.waiting = new Map();
-    this.worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+    const url = new URL('./worker.js', import.meta.url);
+    if (KERNEL_PREF) url.searchParams.set('kernel', KERNEL_PREF);
+    this.worker = new Worker(url, { type: 'module' });
     this.ready = new Promise((resolve) => { this.markReady = resolve; });
     this.worker.onmessage = (ev) => {
-      const { id, res, ready } = ev.data;
-      if (ready) { this.markReady(); this.status(); return; }
+      const { id, res, ready, backend } = ev.data;
+      if (ready) { this.backend = backend; this.markReady(); this.status(); return; }
       const w = this.waiting.get(id);
       if (!w) return;
       this.waiting.delete(id);
@@ -1108,6 +1115,8 @@ async function init() {
   kernel = new Kernel((s) => {
     pill.dataset.state = s;
     pill.textContent = { loading: 'loading', busy: 'running', idle: 'ready', error: 'error' }[s];
+    pill.title = kernel?.backend ? `Kernel: ${kernel.backend}` : '';
+    pill.dataset.backend = kernel?.backend ?? '';
     $('#stop').disabled = s !== 'busy';
   });
 

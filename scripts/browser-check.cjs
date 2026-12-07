@@ -1,10 +1,11 @@
 // Browser check of the notebook (optional; needs a Playwright install):
-//   node scripts/browser-check.cjs
+//   node scripts/browser-check.cjs [js|wasm]   (the kernel build; default: the page's choice)
 const { chromium } = require('playwright');
 const { spawn } = require('node:child_process');
 const path = require('node:path');
 const PORT = 8765;
 const BASE = `http://localhost:${PORT}/`;
+const KERNEL = process.argv[2];
 const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 1; } else console.log('ok', m); };
 (async () => {
   const server = spawn(process.execPath, [path.join(__dirname, 'serve.mjs'), String(PORT)], { stdio: 'ignore' });
@@ -17,9 +18,12 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   p.on('console', m => { if (m.type() === 'error') logs.push(m.text()); });
   await p.goto(BASE);
   await p.evaluate(() => localStorage.clear());
-  await p.goto(BASE + '?run');
+  await p.goto(BASE + '?run' + (KERNEL ? '&kernel=' + KERNEL : ''));
   const idle = () => p.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle' && ![...document.querySelectorAll('.cell.code')].some(c => ['queued','running'].includes(c.dataset.status)), null, { timeout: 30000 });
   await idle();
+  await p.waitForFunction(() => document.querySelector('#status').dataset.backend, null, { timeout: 10000 });
+  const backend = await p.$eval('#status', s => s.dataset.backend);
+  assert(!KERNEL || backend === { js: 'JavaScript', wasm: 'WebAssembly' }[KERNEL], 'kernel build: ' + backend);
   // Reactive update: change a = 2 to a = 5.
   const cells = await p.$$('.cell.code');
   let aCell = null;
