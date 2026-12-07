@@ -186,6 +186,8 @@ let doc_source : String =
   #|range(a: number, b?: number, step?: number) | Integers from 1 to a, or from a to b. | range(1, 10, 2) |
   #|map(f: function, xs: list) | Apply a function to each element. | map(t -> t^2, [1, 2, 3]) |
   #|select(f: function, xs: list) | Keep the elements where f is true. | select(t -> t > 2, [1, 2, 3, 4]) | filter
+  #|fold(f: function, xs: list, init?: expr) | Combine the elements from the left: f(f(init, x1), x2)… Without init, start from the first element. | fold((a, b) -> a*b, range(1, 10)) | reduce
+  #|foldlist(f: function, xs: list, init?: expr) | The successive results of fold, starting with init. | foldlist((a, b) -> a + b, [1, 2, 3, 4]) | scan
   #|length(xs: list) | Number of elements. | length([1, 2, 3]) | len, size
   #|first(xs: list) | First element. | first([1, 2, 3]) |
   #|last(xs: list) | Last element. | last([1, 2, 3]) |
@@ -203,6 +205,10 @@ let doc_source : String =
   #|latex(e: expr) | LaTeX source of an expression. | latex(x^2/2) | tex
   #|text(e: expr) | Plain-text form of an expression, as a string. | text(x^2/2) | string
   #|if(cond: condition, a: expr, b?: expr) | a when cond is true, otherwise b. | if(3 > 2, "yes", "no") |
+  #|nest(f: function, x: expr, n: integer) | Apply f to x n times. | nest(t -> t^2 + 1, x, 2) |
+  #|nestlist(f: function, x: expr, n: integer) | x and the results of applying f to it 1 to n times. | nestlist(t -> (t + 2/t)/2, 1, 3) |
+  #|while(test: function, f: function, x: expr, max?: integer) | Apply f to x as long as test is true, at most max times (maxsteps() unless given; oo for no limit). | while(t -> t > 1, t -> t/2, 100) | nestwhile
+  #|maxsteps(n?: integer) | Set the most steps a loop may take, oo for no limit, and return it. Loops are while and recursion through tail calls; the default is a million. | maxsteps() |
   #|clear(x: name, ...) | Forget variables or functions. | clear(x) | unset
   #|help(name?: name) | Documentation of a function. | help(series) |
   #|# Constants

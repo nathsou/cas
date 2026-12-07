@@ -12,22 +12,62 @@ pub(all) suberror EvalError {
 pub struct Session {
   vars : Map[String, Expr]
   funcs : Map[String, (Array[String], Ast)]
-  mut depth : Int
+  // Lambdas seen so far: their syntax, numbered so that a lambda value can
+  // refer to its code (see `closure_of`).
+  lambda_ids : Map[Ast, Int]
+  lambdas : Array[LambdaCode]
+  pub mut depth : Int
   mut quote_user : Bool
+  // Most steps of one loop (tail calls, while): -1 for no limit.
+  mut max_steps : Int
 }
 
 ///|
-let max_depth = 400
+pub let default_max_steps = 1000000
+
+///|
+/// The code of a lambda: parameters, body, and the names it uses from the
+/// scope it was created in.
+struct LambdaCode {
+  params : Array[String]
+  body : Ast
+  captures : Array[String]
+}
+
+///|
+/// Nested calls allowed before giving up. Calls in tail position (the last
+/// thing a function does) do not nest, so they do not count.
+pub let max_depth = 10000
 
 ///|
 pub fn Session::new() -> Session {
-  { vars: Map([]), funcs: Map([]), depth: 0, quote_user: false }
+  {
+    vars: Map([]),
+    funcs: Map([]),
+    lambda_ids: Map([]),
+    lambdas: [],
+    depth: 0,
+    quote_user: false,
+    max_steps: default_max_steps,
+  }
 }
 
 ///|
 pub fn Session::reset(self : Session) -> Unit {
   self.vars.clear()
   self.funcs.clear()
+  self.lambda_ids.clear()
+  self.lambdas.clear()
+  self.max_steps = default_max_steps
+  self.recover()
+}
+
+///|
+/// Clears the evaluation state left behind by a computation that was cut
+/// short from outside, such as by a stack overflow in the host.
+pub fn Session::recover(self : Session) -> Unit {
+  self.depth = 0
+  self.quote_user = false
 }
 
 ///|
@@ -115,6 +155,32 @@ pub fn Session::eval(
   ast : Ast,
   env : Map[String, Expr],
 ) -> Expr raise EvalError {
+  // Kept small: its stack frame is paid at every level of a recursion.
+  match ast {
+    ACall(name, args) => self.call(name, args, env)
+    ABin(op, a, b) => self.eval_bin(op, a, b, env)
+    _ => self.eval_other(ast, env)
+  }
+}
+
+///|
+fn Session::eval_bin(
+  self : Session,
+  op : String,
+  a : Ast,
+  b : Ast,
+  env : Map[String, Expr],
+) -> Expr raise EvalError {
+  let x = self.eval(a, env)
+  binop(op, x, self.eval(b, env))
+}
+
+///|
+fn Session::eval_other(
+  self : Session,
+  ast : Ast,
+  env : Map[String, Expr],
+) -> Expr raise EvalError {
   match ast {
     ANum(s) => num_literal(s)
     AStr(s) => Str(s)
@@ -156,18 +222,8 @@ pub fn Session::eval(
         _ => raise EvalError("only lists can be indexed")
       }
     }
-    ALambda(params, body) => {
-      let inner = env.copy()
-      for p in params {
-        inner[p] = Sym(p)
-      }
-      Fn("Lambda", [List(params.map(p => Sym(p))), self.eval(body, inner)])
-    }
-    ABin(op, a, b) => {
-      let x = self.eval(a, env)
-      let y = self.eval(b, env)
-      binop(op, x, y)
-    }
+    ALambda(params, body) => self.make_lambda(ast, params, body, env)
+    ABin(op, a, b) => self.eval_bin(op, a, b, env)
     ACall(name, args) => self.call(name, args, env)
   }
 }
@@ -325,8 +381,67 @@ fn elementwise(x : Expr, y : Expr, f : (Expr, Expr) -> Expr) -> Expr raise EvalE
 }
 
 ///|
+/// A lambda value: `Fn("Lambda", [params, body, code])`. The body is shown
+/// and used symbolically (with the parameters as symbols); `code` holds the
+/// lambda's number and the values it captured, so that applying it runs its
+/// code on the arguments, as a function call does.
+fn Session::make_lambda(
+  self : Session,
+  ast : Ast,
+  params : Array[String],
+  body : Ast,
+  env : Map[String, Expr],
+) -> Expr {
+  let id = match self.lambda_ids.get(ast) {
+    Some(id) => id
+    None => {
+      let uses : Array[String] = []
+      collect_uses(body, params, uses)
+      let id = self.lambdas.length()
+      self.lambdas.push({ params, body, captures: uses })
+      self.lambda_ids[ast] = id
+      id
+    }
+  }
+  let code = self.lambdas[id]
+  // Captured names are strings, not symbols, so that substitutions into the
+  // lambda leave them alone.
+  let closure = [Expr::int(id)]
+  for n in code.captures {
+    match env.get(n) {
+      Some(v) => {
+        closure.push(Str(n))
+        closure.push(v)
+      }
+      None => ()
+    }
+  }
+  // The symbolic body: calls to your functions and undecidable conditions
+  // stay as they are; anything that needs actual values falls back to the
+  // body as written.
+  let inner = env.copy()
+  for p in params {
+    inner[p] = Sym(p)
+  }
+  let quoting = self.quote_user
+  self.quote_user = true
+  let shown = self.eval(body, inner) catch { _ => quote_ast(body) }
+  self.quote_user = quoting
+  Fn(
+    "Lambda",
+    [
+      List(params.map(p => Sym(p))),
+      shown,
+      Fn("closure", closure),
+    ],
+  )
+}
+
+///|
+/// Applies a lambda by substituting the arguments into its symbolic body.
+/// Lambdas made by the evaluator run their code instead (`Session::apply`).
 pub fn apply_lambda(lam : Expr, args : Array[Expr]) -> Expr raise EvalError {
-  guard lam is Fn("Lambda", [List(params), body]) else {
+  guard lam is Fn("Lambda", [List(params), body, ..]) else {
     raise EvalError("not a function")
   }
   if params.length() != args.length() {
@@ -343,7 +458,239 @@ pub fn apply_lambda(lam : Expr, args : Array[Expr]) -> Expr raise EvalError {
 }
 
 ///|
+/// What a function body evaluates to, when its last step is a call: the
+/// call is returned instead of made, so that `Session::invoke` runs it in a
+/// loop (tail-call elimination) rather than nesting it.
+priv enum Tail {
+  Done(Expr)
+  CallFn(String, Array[Expr])
+  CallLambda(Expr, Array[Expr])
+}
+
+///|
+/// Is `name`, in this scope, a lambda or the name of a function?
+fn Session::callee(
+  self : Session,
+  name : String,
+  env : Map[String, Expr],
+) -> Expr? {
+  let v = match env.get(name) {
+    Some(v) => Some(v)
+    None => self.vars.get(name)
+  }
+  match v {
+    Some(Fn("Lambda", _) as lam) => Some(lam)
+    // A parameter holding a function's name: f(acc, x) with f = max.
+    Some(Sym(other) as f) if other != name &&
+      (self.funcs.contains(other) || is_call_name(other)) => Some(f)
+    _ => None
+  }
+}
+
+///|
+/// What `if(c, a, b)` comes to: the branch to evaluate, or a value.
+priv enum Branch {
+  Take(Ast)
+  Value(Expr)
+}
+
+///|
+fn Session::if_branch(
+  self : Session,
+  args : Array[Ast],
+  env : Map[String, Expr],
+) -> Branch raise EvalError {
+  if args.length() != 3 && args.length() != 2 {
+    raise EvalError("if expects 2 or 3 arguments: if(condition, then, else)")
+  }
+  let c = self.eval(args[0], env)
+  match bool_of(c) {
+    Some(true) => Take(args[1])
+    Some(false) => if args.length() == 3 { Take(args[2]) } else { Value(Str("")) }
+    None =>
+      if self.quote_user {
+        let rest = args[1:].to_owned().map(a => self.eval(a, env))
+        Value(Fn("if", [c, ..rest]))
+      } else {
+        raise EvalError("if: cannot decide the condition \{@expr.to_text(c)}")
+      }
+  }
+}
+
+///|
+/// Evaluates a function body, returning a call in tail position unmade.
+fn Session::eval_tail(
+  self : Session,
+  ast : Ast,
+  env : Map[String, Expr],
+) -> Tail raise EvalError {
+  let mut ast = ast
+  // The branches of an if are in tail position too.
+  while ast is ACall("if", args) && !self.funcs.contains("if") {
+    match self.if_branch(args, env) {
+      Take(b) => ast = b
+      Value(v) => return Done(v)
+    }
+  }
+  guard ast is ACall(name, args) && !self.quote_user else {
+    return Done(self.eval(ast, env))
+  }
+  self.tail_call(name, args, env)
+}
+
+///|
+fn Session::tail_call(
+  self : Session,
+  name : String,
+  args : Array[Ast],
+  env : Map[String, Expr],
+) -> Tail raise EvalError {
+  if self.funcs.contains(name) {
+    return CallFn(name, self.eval_args(args, env))
+  }
+  match self.callee(name, env) {
+    Some(f) => CallLambda(f, self.eval_args(args, env))
+    None => Done(self.call(name, args, env))
+  }
+}
+
+///|
+fn Session::eval_args(
+  self : Session,
+  args : Array[Ast],
+  env : Map[String, Expr],
+) -> Array[Expr] raise EvalError {
+  let out = Array::new(capacity=args.length())
+  for a in args {
+    out.push(self.eval(a, env))
+  }
+  out
+}
+
+///|
+/// Calls a function you defined, or a lambda, on evaluated arguments.
+/// Tail calls are run in a loop, so tail recursion does not use up depth.
+fn Session::invoke(
+  self : Session,
+  fname : String,
+  lam : Expr?,
+  vals : Array[Expr],
+) -> Expr raise EvalError {
+  if self.depth >= max_depth {
+    raise EvalError(
+      "maximum recursion depth (\{max_depth}) exceeded in '\{fname}'; a function whose recursive call is its last step (a tail call) has no limit, and fold, nest and while loop without recursion",
+    )
+  }
+  self.depth += 1
+  defer {
+    self.depth -= 1
+  }
+  let mut next = match lam {
+    None => CallFn(fname, vals)
+    Some(f) => CallLambda(f, vals)
+  }
+  let mut steps = 0
+  for ;; {
+    next = self.step(next)
+    if next is Done(v) {
+      break v
+    }
+    steps += 1
+    if steps == self.max_steps {
+      raise EvalError(
+        "'\{fname}' made \{steps} tail calls without returning; maxsteps(oo) lifts the limit",
+      )
+    }
+  }
+}
+
+///|
+/// Runs one call (`CallFn` or `CallLambda`) up to its own tail call.
+fn Session::step(self : Session, call : Tail) -> Tail raise EvalError {
+  let (what, params, body, inner, vals) = match call {
+    Done(_) => return call
+    CallFn(fname, vals) =>
+      match self.funcs.get(fname) {
+        Some((params, body)) => (fname, params, body, Map([]), vals)
+        None => return Done(self.builtin_call(fname, vals))
+      }
+    CallLambda(Sym(fname), vals) => return CallFn(fname, vals)
+    CallLambda(f, vals) =>
+      match self.closure_of(f) {
+        Some((params, body, inner)) => ("the function", params, body, inner, vals)
+        None => return Done(apply_lambda(f, vals))
+      }
+  }
+  if params.length() != vals.length() {
+    raise EvalError(
+      "\{what} expects \{params.length()} argument(s), got \{vals.length()}",
+    )
+  }
+  for i, p in params {
+    inner[p] = vals[i]
+  }
+  self.eval_tail(body, inner)
+}
+
+///|
+/// The code of a lambda value made by the evaluator, with the scope it
+/// captured.
+fn Session::closure_of(
+  self : Session,
+  f : Expr,
+) -> (Array[String], Ast, Map[String, Expr])? {
+  guard f is Fn("Lambda", [_, _, Fn("closure", [id, .. captured])]) &&
+    self.lambdas.get(id.as_int().unwrap_or(-1)) is Some(code) else {
+    return None
+  }
+  let inner : Map[String, Expr] = Map([])
+  for i = 0; i + 1 < captured.length(); i = i + 2 {
+    if captured[i] is Str(n) {
+      inner[n] = captured[i + 1]
+    }
+  }
+  Some((code.params, code.body, inner))
+}
+
+///|
+/// A builtin called by name on evaluated arguments (as map(sin, xs) does).
+fn Session::builtin_call(
+  self : Session,
+  name : String,
+  vals : Array[Expr],
+) -> Expr raise EvalError {
+  let asts = vals.mapi((i, _) => Ast::AIdent("__arg\{i}"))
+  let env : Map[String, Expr] = Map([])
+  for i, a in vals {
+    env["__arg\{i}"] = a
+  }
+  self.call(name, asts, env)
+}
+
+///|
 fn Session::call(
+  self : Session,
+  name : String,
+  args : Array[Ast],
+  env : Map[String, Expr],
+) -> Expr raise EvalError {
+  if self.funcs.contains(name) {
+    if name == "if" || !self.quote_user {
+      return self.invoke(name, None, self.eval_args(args, env))
+    }
+    return Fn(name, self.eval_args(args, env))
+  }
+  if name == "if" {
+    return match self.if_branch(args, env) {
+      Take(b) => self.eval(b, env)
+      Value(v) => v
+    }
+  }
+  self.call_other(name, args, env)
+}
+
+///|
+fn Session::call_other(
   self : Session,
   name : String,
   args : Array[Ast],
@@ -354,40 +701,16 @@ fn Session::call(
     Some(v) => return v
     None => ()
   }
-  // User-defined functions take precedence over builtins.
-  match self.funcs.get(name) {
-    Some(_) if self.quote_user =>
-      return Fn(name, args.map(a => self.eval(a, env)))
-    Some((params, body)) => {
-      if params.length() != args.length() {
-        raise EvalError(
-          "\{name} expects \{params.length()} argument(s), got \{args.length()}",
-        )
+  match self.callee(name, env) {
+    Some(f) => {
+      let vals = self.eval_args(args, env)
+      if f is Fn("Lambda", [_, _, Fn("closure", _)]) && self.quote_user {
+        // Shown symbolically, as with calls to your functions.
+        return apply_lambda(f, vals)
       }
-      let inner = env.copy()
-      let vals = args.map(a => self.eval(a, env))
-      for i, p in params {
-        inner[p] = vals[i]
-      }
-      if self.depth >= max_depth {
-        raise EvalError("maximum recursion depth exceeded in '\{name}'")
-      }
-      self.depth += 1
-      defer {
-        self.depth -= 1
-      }
-      return self.eval(body, inner)
+      return self.invoke(name, Some(f), vals)
     }
     None => ()
   }
-  let callee = match env.get(name) {
-    Some(v) => Some(v)
-    None => self.vars.get(name)
-  }
-  match callee {
-    Some(Fn("Lambda", _) as lam) => return apply_lambda(lam, args.map(a => self.eval(a, env)))
-    _ => ()
-  }
-  let vals = args.map(a => self.eval(a, env))
-  self.builtin(name, vals)
+  self.builtin(name, self.eval_args(args, env))
 }

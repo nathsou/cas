@@ -10,6 +10,8 @@ pub fn analyze(String) -> (Array[String], Array[String]) raise LangError
 
 pub fn apply_lambda(@expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise EvalError
 
+pub fn base_types(String) -> Array[String]
+
 pub fn binop(String, @expr.Expr, @expr.Expr) -> @expr.Expr raise EvalError
 
 pub let builtin_names : Array[String]
@@ -22,7 +24,11 @@ pub fn help_text(FnDoc) -> String
 
 pub fn is_call_name(String) -> Bool
 
+pub let max_depth : Int32
+
 pub fn parse_program(String) -> Array[Stmt] raise LangError
+
+pub fn quote_ast(Ast) -> @expr.Expr
 
 pub fn tokenize(String) -> Array[Token] raise LangError
 
@@ -38,6 +44,7 @@ pub(all) suberror LangError {
 }
 
 // Types and methods
+#derive(Eq, Hash)
 pub(all) enum Ast {
   ANum(String)
   AStr(String)
@@ -63,6 +70,8 @@ pub(all) struct FnDoc {
   example : String
 }
 
+type LambdaCode
+
 pub(all) enum Outcome {
   Value(@expr.Expr)
   Assigned(String, @expr.Expr)
@@ -72,6 +81,8 @@ pub(all) enum Outcome {
 pub struct Session {
   vars : Map[String, @expr.Expr]
   funcs : Map[String, (Array[String], Ast)]
+  lambda_ids : Map[Ast, Int32]
+  lambdas : Array[LambdaCode]
   mut depth : Int32
   mut quote_user : Bool
 }
@@ -79,6 +90,7 @@ pub fn Session::apply(Self, @expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise E
 pub fn Session::defined_names(Self) -> Array[String]
 pub fn Session::eval(Self, Ast, Map[String, @expr.Expr]) -> @expr.Expr raise EvalError
 pub fn Session::new() -> Self
+pub fn Session::recover(Self) -> Unit
 pub fn Session::reset(Self) -> Unit
 pub fn Session::run_stmt(Self, Stmt) -> Outcome raise EvalError
 

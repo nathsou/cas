@@ -8,6 +8,8 @@ pub fn kernel_complete(String) -> String
 
 pub fn kernel_cplot(String, String, Double, Double, Double, Double, Int32, Int32) -> String
 
+pub fn kernel_doc_types() -> String
+
 pub fn kernel_docs() -> String
 
 pub fn kernel_eval(String) -> String

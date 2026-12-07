@@ -13,7 +13,12 @@ let showLatex = false;
 
 function run(src) {
   const t0 = performance.now();
-  const res = JSON.parse(K.kernel_eval(src));
+  // While the kernel computes, the terminal is out of raw mode, so that
+  // Ctrl+C interrupts (and ends) a computation that runs too long.
+  const raw = process.stdin.isTTY && process.stdin.isRaw;
+  if (raw) process.stdin.setRawMode(false);
+  let res;
+  try { res = JSON.parse(K.kernel_eval(src)); } finally { if (raw) process.stdin.setRawMode(true); }
   const ms = performance.now() - t0;
   for (const o of res.outputs) {
     if (o.kind === 'plot') console.log(asciiPlot(o.plot));

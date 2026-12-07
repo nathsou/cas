@@ -163,10 +163,27 @@ pub fn kernel_eval(src : String) -> String {
   let outputs : Array[Json] = []
   let result : Map[String, Json] = Map([])
   let mut ok = true
+  // A computation cut short by the host (a stack overflow) leaves no trace.
+  session.recover()
   try {
     let stmts = @lang.parse_program(src)
     for st in stmts {
-      let o = session.run_stmt(st) catch {
+      let mut res : Result[@lang.Outcome, @lang.EvalError]? = None
+      let depth = Ref::new(0)
+      if overflowed(fn() {
+          res = Some(try Ok(session.run_stmt(st)) catch { e => Err(e) })
+        }, fn() { depth.val = session.depth }) {
+        result["error"] = {
+          "message": str(
+            "recursion too deep: the stack ran out \{depth.val} calls deep. A function whose recursive call is its last step (a tail call) can recurse without limit, and fold, nest and while loop without recursion.",
+          ),
+          "line": Json::number(st.line.to_double()),
+        }
+        session.recover()
+        ok = false
+        break
+      }
+      let o = res.unwrap().unwrap_or_error() catch {
         @lang.EvalError(msg) => {
           result["error"] = {
             "message": str(msg),
@@ -204,6 +221,15 @@ pub fn kernel_eval(src : String) -> String {
   result["outputs"] = Json::array(outputs)
   Json::object(result).stringify()
 }
+
+///|
+/// Runs `f`, telling whether the JavaScript stack overflowed meanwhile; if
+/// it did, `at_overflow` runs first, while the state is as the overflow left it.
+extern "js" fn overflowed(f : () -> Unit, at_overflow : () -> Unit) -> Bool =
+  #|(f, at) => {
+  #|  try { f(); return false; }
+  #|  catch (e) { if (e instanceof RangeError) { at(); return true; } throw e; }
+  #|}
 
 ///|
 pub fn kernel_reset() -> Unit {

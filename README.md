@@ -76,6 +76,21 @@ expand((a + b)^3);       # a trailing ; hides the result
 
 Matrices are lists of rows, and `M[i, j]` (or `M[i][j]`) is an entry, counting from 1. At the start of a statement, `name = ...` and `f(x) = ...` assign. Anywhere else, `=` builds an equation. Use `clear(x)` to make a name symbolic again. The constants are `pi`, `e` (also `E`), `I` and `oo`.
 
+### Programming
+
+Functions can be recursive, `if` evaluates only the branch it takes, and integers are unbounded. Lambdas are closures: `adder(k) = t -> t + k` returns a function that remembers `k`. A function can be passed to another by name (`fold(max, xs)`) or as a lambda.
+
+```
+fact(n) = if(n < 2, 1, n fact(n - 1))
+fold((a, b) -> a + b, [1, 2, 3, 4])       # 10; foldlist gives the running results
+nest(t -> (t + 2/t)/2, 1, 3)              # 577/408, three Newton steps towards sqrt(2)
+while(t -> t > 1, t -> t/2, 100)          # 25/32
+count(n, acc) = if(n == 0, acc, count(n - 1, acc + 1))
+count(10^6, 0)                            # a tail call: runs in a loop
+```
+
+A call that is the last thing a function does (a *tail call*, including through the branches of `if`) reuses the current call instead of nesting, so tail recursion has no depth limit. Other recursion nests and stops with "recursion too deep" when the JavaScript stack runs out, after about 500 to 800 levels in Chrome or Node. A loop (`while`, or recursion through tail calls) may take at most a million steps, so that a mistake ends with an error rather than a hang; `maxsteps(oo)` lifts that limit, and with it the language is Turing complete. In the notebook, **Stop** interrupts any computation.
+
 ### Functions
 
 | Area | Functions |
@@ -90,9 +105,10 @@ Matrices are lists of rows, and `M[i, j]` (or `M[i][j]`) is an entry, counting f
 | Number theory | `factorint` `isprime` `nextprime` `prevprime` `primes` `primepi` `prime` `primefactors` `totient` `carmichael` `divisors` `sigma` `numdivisors` `mobius` `jacobi` `legendre` `mod` `powmod` `modinv` `gcdex` `crt` `order` `primitive_root` `discrete_log` `sqrtmod` `fibonacci` `lucas` `primorial` `digits` `isqrt` `iroot` `issquare` `binomial` `n!` |
 | Complex analysis | `re` `im` `conjugate` `abs` `arg` `expand_complex` `polar` `from_polar` `residue` `residues` `poles` `contour_integral` `laurent` `is_analytic` `cauchy_riemann` `harmonic_conjugate` |
 | Numbers | `N` |
-| Lists | `seq` `range` `map` `select` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
+| Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
-| Other | `if` `latex` `clear` |
+| Control | `if` `nest` `nestlist` `while` `maxsteps` |
+| Other | `latex` `text` `clear` `help` |
 
 Every function is documented in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the notebook's **Help** panel, `help(name)` and the REPL's `?name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
 

@@ -157,13 +157,37 @@ const cases = [
   ["norm([1, -5, 2], oo)", "5"],
   ["angle([1, 0], [1, 1])", "pi/4"],
   ["gram_schmidt([[1, 1], [1, 0]])", "[[sqrt(2)/2, sqrt(2)/2], [sqrt(2)/2, -sqrt(2)/2]]"],
+  // functions, closures and loops
+  ["map(t -> mod(t, 3), [4, 5, 6])", "[1, 2, 0]"],
+  ["map(t -> if(t > 2, 1, 0), [1, 2, 3])", "[0, 0, 1]"],
+  ["select(t -> isprime(t), range(5, 20))", "[5, 7, 11, 13, 17, 19]"],
+  ["adder(k) = t -> t + k\nadd5 = adder(5)\nadd5(1)", "6"],
+  ["adder(k) = t -> t + k\nadder(5)", "t -> t + 5"],
+  ["fact(n) = if(n < 2, 1, n fact(n - 1))\nmap(t -> fact(t), [3, 4])", "[6, 24]"],
+  ["fold(max, [3, 9, 2])", "9"],
+  ["fold((a, b) -> a + b, [], 0)", "0"],
+  ["foldlist((a, b) -> a*b, range(5))", "[1, 2, 6, 24, 120]"],
+  ["myfold(f, acc, xs) = if(length(xs) == 0, acc, myfold(f, f(acc, first(xs)), rest(xs)))\nmyfold(max, 0, [3, 9, 2])", "9"],
+  ["myfold(f, acc, xs) = if(length(xs) == 0, acc, myfold(f, f(acc, first(xs)), rest(xs)))\nmyfold((a, b) -> a + b, 0, range(5000))", "12502500"],
+  ["count(n, acc) = if(n == 0, acc, count(n - 1, acc + 1))\ncount(200000, 0)", "200000"],
+  ["even(n) = if(n == 0, true, odd(n - 1))\nodd(n) = if(n == 0, false, even(n - 1))\neven(100001)", "false"],
+  ["collatz(n) = if(n == 1, 0, 1 + collatz(if(mod(n, 2) == 0, n/2, 3n + 1)))\ncollatz(27)", "111"],
+  ["nest(t -> t^2, x, 3)", "x^8"],
+  ["nestlist(t -> 2t, 1, 4)", "[1, 2, 4, 8, 16]"],
+  ["while(t -> t > 1, t -> t/2, 100)", "25/32"],
+  ["maxsteps(10)\nloop(n) = if(n == 0, 0, loop(n - 1))\nmaxsteps(oo)\nloop(30)", "0"],
+  ["g = max\nh(f, a, b) = f(a, b)\nh(g, 2, 7)", "7"],
 ];
 
 const errors = [
   ['1 +', /unexpected end of input/],
   ['solve(x, 1)', /must be a symbol/],
   ['det([[1, 2]])', /square matrix/],
-  ['f(n) = f(n + 1)\nf(1)', /recursion depth/],
+  ['f(n) = f(n + 1)\nf(1)', /made 1000000 tail calls/],
+  ['f(n) = 1 + f(n + 1)\nf(1)', /recursion too deep/],
+  ['maxsteps(10)\nloop(n) = if(n == 0, 0, loop(n - 1))\nloop(30)', /made 10 tail calls/],
+  ['while(t -> t > 0, t -> t + 1, 1, 50)', /still running after 50 steps/],
+  ['fold(max, [])', /needs an initial value/],
   ['[1, 2][5]', /out of range/],
   ['cholesky([[1, 2], [2, 1]])', /not positive definite/],
   ['diagonalize([[1, 1], [0, 1]])', /not diagonalizable/],
@@ -217,6 +241,7 @@ for (const f of readdirSync(srcDir)) {
 }
 const internal = new Set(['x']); // not a builtin: a symbol in a helper's match
 const viaExpr = new Set(['binomial', 'atan2']); // evaluated by the expr package
+srcNames.add('if'); // handled by the evaluator itself (lazy, and in tail position)
 let docFails = 0;
 for (const n of srcNames) {
   if (internal.has(n)) continue;

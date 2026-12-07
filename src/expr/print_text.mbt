@@ -191,7 +191,7 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       paren_if(bs + "^" + xs, ctx > prec_pow)
     }
     Fn("factorial", [x]) => text_prec(x, prec_atom) + "!"
-    Fn("Lambda", [List(ps), body]) => {
+    Fn("Lambda", [List(ps), body, ..]) => {
       let head = if ps.length() == 1 {
         text_prec(ps[0], 0)
       } else {

@@ -175,7 +175,7 @@ fn lay(e : Expr, ctx : Int32) -> Box {
         ]),
         ctx > prec_add,
       )
-    Fn("Lambda", [List(ps), body]) => {
+    Fn("Lambda", [List(ps), body, ..]) => {
       let items : Array[Box] = []
       for i, a in ps {
         if i > 0 {

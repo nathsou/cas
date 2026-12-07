@@ -122,7 +122,7 @@ fn Session::la_builtin(self : Session, name : String, a : Array[Expr]) -> Expr? 
       arity(name, a, 2, 2)
       let m = square_arg(a[0], name)
       let f = match a[1] {
-        Fn("Lambda", [List([Sym(p)]), body]) => @expr.subs(body, Sym(p), Sym("_lam"))
+        Fn("Lambda", [List([Sym(p)]), body, ..]) => @expr.subs(body, Sym(p), Sym("_lam"))
         Sym(fname) => self.apply(Sym(fname), [Sym("_lam")])
         _ => raise EvalError("matfun expects a function such as t -> sqrt(t)")
       }

@@ -198,15 +198,13 @@ pub fn Session::apply(
   args : Array[Expr],
 ) -> Expr raise EvalError {
   match f {
-    Fn("Lambda", _) => apply_lambda(f, args)
-    Sym(name) => {
-      let asts = args.mapi((i, _) => Ast::AIdent("__arg\{i}"))
-      let env : Map[String, Expr] = Map([])
-      for i, a in args {
-        env["__arg\{i}"] = a
+    Fn("Lambda", _) => self.invoke("lambda", Some(f), args)
+    Sym(name) =>
+      if self.funcs.contains(name) {
+        self.invoke(name, None, args)
+      } else {
+        self.builtin_call(name, args)
       }
-      self.call(name, asts, env)
-    }
     _ => raise EvalError("\{@expr.to_text(f)} is not a function")
   }
 }
@@ -280,37 +278,6 @@ fn Session::lazy_builtin(
         names.push(Sym(n))
       }
       Some(Fn("Cleared", names))
-    }
-    "if" => {
-      if args.length() != 3 && args.length() != 2 {
-        raise EvalError("if expects 2 or 3 arguments: if(condition, then, else)")
-      }
-      let c = self.eval(args[0], env)
-      match bool_of(c) {
-        Some(true) => Some(self.eval(args[1], env))
-        Some(false) =>
-          Some(
-            if args.length() == 3 {
-              self.eval(args[2], env)
-            } else {
-              Str("")
-            },
-          )
-        None =>
-          if self.quote_user {
-            Some(
-              Fn(
-                "if",
-                [c, self.eval(args[1], env)] +
-                (if args.length() == 3 { [self.eval(args[2], env)] } else { [] }),
-              ),
-            )
-          } else {
-            raise EvalError(
-              "if: cannot decide the condition \{@expr.to_text(c)}",
-            )
-          }
-      }
     }
     "seq" | "table" => {
       if args.length() != 4 && args.length() != 5 {
@@ -825,6 +792,107 @@ fn Session::builtin(self : Session, name : String, a : Array[Expr]) -> Expr rais
           List(out)
         }
         _ => raise EvalError("map expects (function, list)")
+      }
+    }
+    "fold" | "reduce" | "foldlist" | "scan" => {
+      arity(name, a, 2, 3)
+      guard a[1] is List(xs) else {
+        raise EvalError("\{name} expects (function, list, initial value?)")
+      }
+      let (start, from) = if a.length() == 3 {
+        (a[2], 0)
+      } else if xs.length() > 0 {
+        (xs[0], 1)
+      } else {
+        raise EvalError("\{name}: an empty list needs an initial value")
+      }
+      let all = name == "foldlist" || name == "scan"
+      let out = [start]
+      let mut acc = start
+      for i in from..<xs.length() {
+        acc = self.apply(a[0], [acc, xs[i]])
+        if all {
+          out.push(acc)
+        }
+      }
+      if all {
+        List(out)
+      } else {
+        acc
+      }
+    }
+    "nest" | "nestlist" => {
+      arity(name, a, 3, 3)
+      let n = match a[2].as_int() {
+        Some(n) if n >= 0 => n
+        _ => raise EvalError("\{name}: the count must be a non-negative integer")
+      }
+      let out = [a[1]]
+      let mut x = a[1]
+      for _ in 0..<n {
+        x = self.apply(a[0], [x])
+        if name == "nestlist" {
+          out.push(x)
+        }
+      }
+      if name == "nestlist" {
+        List(out)
+      } else {
+        x
+      }
+    }
+    "while" | "nestwhile" => {
+      arity(name, a, 3, 4)
+      // At most `limit` steps, so that a loop that never ends says so; oo
+      // removes the limit (the Stop button still interrupts).
+      let limit = if a.length() == 4 {
+        match a[3] {
+          Const("oo") => -1
+          v =>
+            match v.as_int() {
+              Some(k) if k >= 0 => k
+              _ => raise EvalError("while: the step limit must be a non-negative integer or oo")
+            }
+        }
+      } else {
+        self.max_steps
+      }
+      let mut x = a[2]
+      let mut steps = 0
+      for ;; {
+        match bool_of(self.apply(a[0], [x])) {
+          Some(true) => ()
+          Some(false) => break x
+          None =>
+            raise EvalError(
+              "while: the condition is neither true nor false for \{@expr.to_text(x)}",
+            )
+        }
+        if steps == limit {
+          raise EvalError(
+            "while: still running after \{limit} steps; give a larger limit as a fourth argument, or call maxsteps(oo) for none",
+          )
+        }
+        x = self.apply(a[1], [x])
+        steps += 1
+      }
+    }
+    "maxsteps" => {
+      arity(name, a, 0, 1)
+      if a.length() == 1 {
+        self.max_steps = match a[0] {
+          Const("oo") => -1
+          v =>
+            match v.as_int() {
+              Some(k) if k > 0 => k
+              _ => raise EvalError("maxsteps expects a positive integer or oo")
+            }
+        }
+      }
+      if self.max_steps < 0 {
+        @expr.infinity
+      } else {
+        Expr::int(self.max_steps)
       }
     }
     "select" | "filter" => {

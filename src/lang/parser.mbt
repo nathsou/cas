@@ -179,7 +179,7 @@ pub(all) enum Ast {
   APostfix(String, Ast)
   AIndex(Ast, Ast)
   ALambda(Array[String], Ast)
-}
+} derive(Eq, Hash)
 
 ///|
 pub(all) enum StmtKind {
