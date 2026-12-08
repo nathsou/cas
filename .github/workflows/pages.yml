@@ -63,6 +63,18 @@ jobs:
       - name: End-to-end tests (WebAssembly kernel)
         run: KERNEL=web/kernel-wasm.js node scripts/e2e.mjs
 
+      - name: Reference manual examples (JavaScript kernel)
+        run: node scripts/reference.mjs
+
+      - name: Reference manual examples (WebAssembly kernel)
+        run: KERNEL=web/kernel-wasm.js node scripts/reference.mjs
+
+      - name: Example notebooks (JavaScript kernel)
+        run: node scripts/notebooks.mjs
+
+      - name: Example notebooks (WebAssembly kernel)
+        run: KERNEL=web/kernel-wasm.js node scripts/notebooks.mjs
+
       - uses: actions/configure-pages@v5
 
       - uses: actions/upload-pages-artifact@v3

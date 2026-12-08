@@ -11,6 +11,9 @@ import { LANGUAGE } from './docs.js';
 import { Library, timeAgo } from './store.js';
 import { createPanes, popMenu, PRESETS } from './panes.js';
 import { createPalette } from './palette.js';
+import { TOPICS, parseTopic, section, usage, seeAlso } from './reference.js';
+import { texToMathML, kernelFormula } from './tex.js';
+import { NOTEBOOKS, parseNotebook, notebookTitle } from './notebooks.js';
 
 // The page loads the kernel too, for documentation, previews and dependency
 // analysis. ?kernel=js or ?kernel=wasm picks a build.
@@ -333,18 +336,25 @@ const paint = (cell, caret = -1) => { cell.hl.innerHTML = highlight(cell.ta.valu
 // ---------------------------------------------------------------------------
 // Minimal Markdown for text cells, with $math$ rendered through the kernel
 
+// A formula in the input language (x^2/2, sqrt(x)) is drawn by the kernel;
+// LaTeX (\frac{x^2}{2}), plain formulas and what the kernel cannot parse by
+// tex.js.
 function mathml(src, inline) {
-  try {
-    const m = JSON.parse(K.kernel_preview(src));
-    if (!m) return `<code>${esc(src)}</code>`;
-    return inline ? m.replace('display="block"', 'display="inline"') : m;
-  } catch { return `<code>${esc(src)}</code>`; }
+  if (kernelFormula(src)) {
+    try {
+      const m = JSON.parse(K.kernel_preview(src));
+      if (m) return inline ? m.replace('display="block"', 'display="inline"') : m;
+    } catch { /* not the input language */ }
+  }
+  return texToMathML(src, !inline);
 }
 
-function inlineMd(s) {
+// `math` renders a formula: the notebook's text cells use the input
+// language, the reference manual LaTeX.
+function inlineMd(s, math = mathml) {
   const parts = [];
   s = s.replace(/\$\$([^$]+)\$\$|\$([^$\n]+)\$|`([^`]+)`/g, (_, block, inl, code) => {
-    parts.push(code != null ? `<code>${esc(code)}</code>` : mathml(block ?? inl, block == null));
+    parts.push(code != null ? `<code>${esc(code)}</code>` : math(block ?? inl, block == null));
     return `\u0000${parts.length - 1}\u0000`;
   });
   s = esc(s)
@@ -354,21 +364,21 @@ function inlineMd(s) {
   return s.replace(/\u0000(\d+)\u0000/g, (_, i) => parts[+i]);
 }
 
-function markdown(src) {
+function markdown(src, math = mathml) {
   const lines = src.split('\n');
   let html = '', list = null, para = [];
   const flush = () => {
-    if (para.length) { html += `<p>${inlineMd(para.join(' '))}</p>`; para = []; }
+    if (para.length) { html += `<p>${inlineMd(para.join(' '), math)}</p>`; para = []; }
     if (list) { html += `</${list}>`; list = null; }
   };
   for (const line of lines) {
     let m;
-    if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flush(); html += `<h${m[1].length + 1}>${inlineMd(m[2])}</h${m[1].length + 1}>`; }
+    if ((m = line.match(/^(#{1,4})\s+(.*)$/))) { flush(); html += `<h${m[1].length + 1}>${inlineMd(m[2], math)}</h${m[1].length + 1}>`; }
     else if ((m = line.match(/^\s*[-*]\s+(.*)$/)) || (m = line.match(/^\s*\d+[.)]\s+(.*)$/))) {
       const kind = /^\s*\d/.test(line) ? 'ol' : 'ul';
-      if (para.length) { html += `<p>${inlineMd(para.join(' '))}</p>`; para = []; }
+      if (para.length) { html += `<p>${inlineMd(para.join(' '), math)}</p>`; para = []; }
       if (list !== kind) { if (list) html += `</${list}>`; html += `<${kind}>`; list = kind; }
-      html += `<li>${inlineMd(m[1])}</li>`;
+      html += `<li>${inlineMd(m[1], math)}</li>`;
     } else if (/^\s*$/.test(line)) flush();
     else { if (list) { html += `</${list}>`; list = null; } para.push(line); }
   }
@@ -1376,7 +1386,7 @@ const helpBody = h('div', { id: 'help-body' });
 const helpPane = h('div', { id: 'help-panel', class: 'help' },
   helpFollow,
   h('div', { class: 'help-head' }, helpFilter),
-  h('p', { class: 'help-note' }, 'Click an example to run it in a new cell. F1 in the editor opens the entry of the function under the caret.'),
+  h('p', { class: 'help-note' }, 'Click a function for its reference page, and an example to run it in a new cell. F1 in the editor opens the page of the function under the caret.'),
   helpBody);
 const wsCount = h('span', { class: 'pane-count' });
 const svgIcon = (inner) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
@@ -1471,6 +1481,22 @@ function renderWorkspace() {
 }
 
 // The reference: every function, the language, the argument types and keys.
+// The reference manual (web/reference/*.md), loaded on first use.
+let reference = null;
+function loadReference() {
+  reference ??= Promise.all(TOPICS.map(async (file) => {
+    const r = await fetch(new URL(`./reference/${file}.md`, import.meta.url));
+    if (!r.ok) throw new Error(`reference/${file}.md: HTTP ${r.status}`);
+    return parseTopic(await r.text(), file);
+  })).then((topics) => {
+    const pages = new Map();
+    for (const t of topics) for (const p of t.pages) pages.set(p.name, { topic: t, page: p });
+    return { topics, pages };
+  });
+  reference.catch(() => { reference = null; });
+  return reference;
+}
+
 function buildHelp() {
   const groups = [];
   for (const d of FN_DOCS) {
@@ -1478,9 +1504,35 @@ function buildHelp() {
     if (!g) groups.push(g = { name: d.group, items: [] });
     g.items.push(d);
   }
+  // The view: null for the index, { page: name } or { topic: file }.
+  let view = null;
+  const history = [];
+  let token = 0; // bumped on every render, to cancel a page's live examples
+  const open = (v) => {
+    history.push(view);
+    view = v;
+    helpFilter.value = '';
+    show();
+  };
+  const back = () => { view = history.length ? history.pop() : null; show(); };
+  const home = () => { history.length = 0; view = null; show(); };
+  const show = () => {
+    token++;
+    helpPane.classList.toggle('ref-page', view != null);
+    // The top of the pane comes into view, as on a new page.
+    const sc = helpPane.closest('.panes');
+    if (sc) { const dy = helpPane.getBoundingClientRect().top - sc.getBoundingClientRect().top; if (dy < 0) sc.scrollTop += dy; }
+    if (view) renderView(view, token); else renderIndex();
+  };
+  const openGroup = async (g) => {
+    const ref = await loadReference();
+    const hit = ref.pages.get(g.items[0].name);
+    if (hit) open({ topic: hit.topic.file });
+  };
+
   const example = (src) => h('code', { class: 'example', title: 'Run in a new cell', onclick: () => tryExample(src) }, src);
   const keys = h('div', {}, h('h3', {}, 'Keys'), h('dl', {}, KEYS.flatMap(([k, d]) => [h('dt', {}, k), h('dd', {}, d)])));
-  const render = () => {
+  const renderIndex = () => {
     const q = helpFilter.value.trim().toLowerCase();
     const hit = (...texts) => !q || texts.some((t) => t.toLowerCase().includes(q));
     helpBody.replaceChildren();
@@ -1499,10 +1551,11 @@ function buildHelp() {
     for (const g of groups) {
       const shown = g.items.filter((d) => hit(d.name, d.desc, d.group, ...d.aliases));
       if (!shown.length) continue;
-      helpBody.append(h('h3', {}, g.name));
+      helpBody.append(h('h3', {}, h('a', { href: '#', class: 'ref-link', title: `Overview of ${g.name}`, onclick: (e) => { e.preventDefault(); openGroup(g); } }, g.name)));
       const dl = h('dl');
       for (const d of shown) {
-        const dt = h('dt', { id: `doc-${d.name}`, class: d === exact ? 'exact' : '' }, h('span', { class: 'sig' }, d.sig));
+        const dt = h('dt', { id: `doc-${d.name}`, class: d === exact ? 'exact' : '' },
+          h('a', { href: '#', class: 'sig ref-link', title: 'Open the reference page', onclick: (e) => { e.preventDefault(); open({ page: d.name }); } }, d.sig));
         if (d.aliases.length) dt.append(h('span', { class: 'aliases' }, ` also ${d.aliases.join(', ')}`));
         dl.append(dt, h('dd', {}, d.desc, d.example ? h('div', {}, example(d.example)) : null));
       }
@@ -1512,13 +1565,142 @@ function buildHelp() {
     if (!helpBody.children.length) helpBody.append(h('p', { class: 'help-note' }, 'No function matches.'));
     else if (!q) helpBody.append(keys);
   };
-  helpFilter.addEventListener('input', render);
-  helpFilter.addEventListener('keydown', (e) => { if (e.key === 'Escape' && helpFilter.value) { e.stopPropagation(); helpFilter.value = ''; render(); } });
-  render();
+
+  // --- reference pages -----------------------------------------------------
+  const tex = (src, inline) => texToMathML(src, !inline);
+  // Markdown with LaTeX formulas; `name` in backticks links to its page.
+  const prose = (md, ref) => {
+    const div = h('div', { class: 'ref-text' });
+    div.innerHTML = markdown(md, tex);
+    for (const c of div.querySelectorAll('code')) {
+      const d = docFor.get(c.textContent);
+      if (d && ref.pages.has(d.name) && d.name !== view?.page) {
+        c.classList.add('ref-link');
+        c.title = `Open the page of ${d.name}`;
+        c.onclick = () => open({ page: d.name });
+      }
+    }
+    return div;
+  };
+  // An example block: inputs that run in the notebook, and their outputs,
+  // first as recorded, then as the page's own kernel renders them.
+  const exampleBlock = (items, blocks) => {
+    const box = h('div', { class: 'ref-example' });
+    const outs = [];
+    items.forEach((it, k) => {
+      const src = items.slice(0, k + 1).map((x) => x.input).join('\n');
+      box.append(h('div', { class: 'ref-in', title: 'Run in a new cell (with the inputs above it)', onclick: () => tryExample(src) },
+        h('span', { class: 'ref-prompt' }, 'In'), h('code', {}, it.input)));
+      const out = h('div', { class: 'ref-out' }, it.output.length ? h('pre', { class: 'ref-recorded' }, it.output.join('\n')) : null);
+      outs.push(out);
+      box.append(out);
+    });
+    blocks.push({ items, outs });
+    return box;
+  };
+  const renderNodes = (nodes, into, ref, blocks) => {
+    for (const n of nodes) {
+      if (n.kind === 'text') into.append(prose(n.md, ref));
+      else if (n.kind === 'example') into.append(exampleBlock(n.items, blocks));
+    }
+  };
+  // Runs the examples one block at a time, each in a fresh session, so that
+  // the page stays responsive; stops when the page is left.
+  const runBlocks = (blocks, my) => {
+    let i = 0;
+    const step = () => {
+      if (my !== token) return;
+      if (i >= blocks.length) { K.kernel_reset(); return; }
+      const b = blocks[i++];
+      try {
+        K.kernel_reset();
+        b.items.forEach((it, k) => {
+          const res = JSON.parse(K.kernel_eval(it.input));
+          const kids = (res.outputs || []).map(renderOutput);
+          if (res.error) kids.push(h('div', { class: 'out-error' }, h('strong', {}, 'Error'), ' ', res.error.message));
+          b.outs[k].replaceChildren(...kids);
+        });
+      } catch { /* keep the recorded text */ }
+      setTimeout(step, 0);
+    };
+    setTimeout(step, 50);
+  };
+  const nav = () => h('div', { class: 'ref-nav' },
+    h('button', { onclick: back, title: 'Back' }, '← Back'),
+    h('button', { onclick: home, title: 'The list of functions' }, 'All functions'));
+  const topicLink = (t) => h('a', { href: '#', class: 'ref-link', onclick: (e) => { e.preventDefault(); open({ topic: t.file }); } }, t.title);
+
+  const renderView = async (v, my) => {
+    helpBody.replaceChildren(h('p', { class: 'help-note' }, 'Loading the reference…'));
+    let ref;
+    try { ref = await loadReference(); } catch (e) {
+      helpBody.replaceChildren(nav(), h('p', { class: 'help-note' }, `The reference could not be loaded: ${e.message}`));
+      return;
+    }
+    if (my !== token) return;
+    const art = h('article', { class: 'ref' }, nav());
+    const blocks = [];
+    if (v.page) {
+      const hit = ref.pages.get(v.page);
+      if (!hit) { art.append(h('p', { class: 'help-note' }, `No reference page for ${v.page}.`)); helpBody.replaceChildren(art); return; }
+      const { topic, page } = hit;
+      const d = docFor.get(page.name);
+      art.append(h('div', { class: 'ref-crumb' }, topicLink(topic)), h('h2', { class: 'ref-title' }, page.name));
+      if (d?.aliases.length) art.append(h('div', { class: 'ref-aliases' }, `Also: ${d.aliases.join(', ')}`));
+      const use = h('div', { class: 'ref-usage' });
+      renderNodes(usage(page), use, ref, blocks);
+      art.append(use);
+      const details = section(page, 'Details');
+      if (details.length) {
+        art.append(h('h3', {}, 'Details'));
+        renderNodes(details, art, ref, blocks);
+      }
+      const ex = section(page, 'Examples');
+      if (ex.length) {
+        art.append(h('h3', {}, 'Examples'));
+        let into = art;
+        let first = true;
+        for (const n of ex) {
+          if (n.kind === 'heading') {
+            into = h('details', { class: 'ref-group', open: first }, h('summary', {}, n.text));
+            first = false;
+            art.append(into);
+          } else renderNodes([n], into, ref, blocks);
+        }
+      }
+      const also = seeAlso(page).filter((n) => ref.pages.has(n));
+      if (also.length) {
+        art.append(h('h3', {}, 'See also'), h('p', { class: 'ref-also' },
+          also.flatMap((n, k) => [k ? ', ' : null, h('a', { href: '#', class: 'ref-link', onclick: (e) => { e.preventDefault(); open({ page: n }); } }, h('code', {}, n))])));
+      }
+    } else {
+      const t = ref.topics.find((x) => x.file === v.topic);
+      art.append(h('div', { class: 'ref-crumb' }, 'Guide'), h('h2', { class: 'ref-title' }, t.title));
+      renderNodes(t.intro, art, ref, blocks);
+      art.append(h('h3', {}, 'Functions'));
+      art.append(h('dl', {}, t.pages.flatMap((p) => [
+        h('dt', {}, h('a', { href: '#', class: 'sig ref-link', onclick: (e) => { e.preventDefault(); open({ page: p.name }); } }, docFor.get(p.name)?.sig ?? p.name)),
+        h('dd', {}, docFor.get(p.name)?.desc ?? '')])));
+    }
+    helpBody.replaceChildren(art);
+    runBlocks(blocks, my);
+  };
+
+  helpFilter.addEventListener('input', () => {
+    if (view) { history.length = 0; view = null; token++; helpPane.classList.remove('ref-page'); }
+    renderIndex();
+  });
+  helpFilter.addEventListener('keydown', (e) => { if (e.key === 'Escape' && helpFilter.value) { e.stopPropagation(); helpFilter.value = ''; renderIndex(); } });
+  renderIndex();
+  // Opens the reference page of a builtin, or searches for `name`.
   return (name) => {
-    helpFilter.value = name ?? '';
+    const d = name && docFor.get(name);
+    history.length = 0;
+    view = null;
     panes.show('help');
-    render();
+    if (d) { open({ page: d.name }); return; }
+    helpFilter.value = name ?? '';
+    show();
   };
 }
 
@@ -1536,7 +1718,7 @@ function followCaret(d, arg = -1) {
     h('code', {}, p), h('span', {}, types[k] ?? '')));
   helpFollow.replaceChildren(
     h('div', { class: 'follow-label' }, 'At the caret'),
-    h('div', { class: 'sig' }, d.sig),
+    h('a', { href: '#', class: 'sig ref-link', title: 'Open the reference page', onclick: (e) => { e.preventDefault(); showHelp(d.name); } }, d.sig),
     h('div', { class: 'follow-desc' }, d.desc),
     params.length ? h('div', { class: 'follow-params' }, params) : null,
     d.example ? h('button', { class: 'follow-example', title: 'Run in a new cell', onclick: () => tryExample(d.example) }, h('code', {}, d.example), h('span', {}, 'Run below')) : null);
@@ -1620,7 +1802,7 @@ function renderLibrary() {
     h('p', { class: 'lib-note' }, `${plural(lib.index.notebooks.length, 'notebook')}, stored in this browser. Download one as a file to keep it elsewhere.`),
     grid,
     h('h2', {}, 'Start from an example'),
-    h('div', { class: 'lib-examples' }, EXAMPLES.map((ex) => h('button', { class: 'lib-example', onclick: () => openExample(ex) }, h('b', {}, ex.title), h('span', {}, ex.desc)))));
+    h('div', { class: 'lib-examples' }, EXAMPLES.map((ex) => h('button', { class: 'lib-example', 'data-id': ex.id, onclick: () => openExample(ex.id) }, h('b', {}, ex.title), h('span', {}, ex.summary)))));
 }
 
 function card(m) {
@@ -1749,6 +1931,11 @@ function paletteSearch(q, scope) {
     groups.push({ name: 'Notebooks', items: list.slice(0, scope === 'notebooks' ? 50 : q ? 5 : 4).map((m) => ({
       label: m.title, sub: `edited ${timeAgo(m.updated)}`, hint: m.id === state?.id ? 'current' : opened.has(m.id) ? 'open' : '',
       run: () => openNotebook(m.id) })) });
+    if (q || scope === 'notebooks') {
+      const exs = EXAMPLES.filter((x) => !lq || x.title.toLowerCase().includes(lq) || x.summary.toLowerCase().includes(lq));
+      groups.push({ name: 'Examples', items: exs.slice(0, scope === 'notebooks' ? 20 : 4).map((x) => ({
+        label: x.title, sub: x.summary, hint: 'open', run: () => openExample(x.id) })) });
+    }
   }
   if (want('commands')) {
     const list = commands().filter((c) => !lq || c.label.toLowerCase().includes(lq) || c.sub?.toLowerCase().includes(lq));
@@ -1824,7 +2011,7 @@ function hideMathKeys() {
 // Welcome notebook and examples
 
 const WELCOME = [
-  ['text', '# Welcome\nA computer algebra system written in MoonBit, running entirely in your browser. Press **Shift+Enter** to run a cell. Press **Ctrl+K** (⌘K on a Mac) to search functions and commands, and open the **Reference** pane for every function.'],
+  ['text', '# Welcome\nA computer algebra system written in MoonBit, running entirely in your browser. Press **Shift+Enter** to run a cell. Press **Ctrl+K** (⌘K on a Mac) to search functions and commands, and open the **Reference** pane for every function. **All notebooks** has example notebooks that introduce calculus, linear algebra, complex analysis, numerical methods, probability and more, including two on computing $\\pi$: by geometry and by algorithms.'],
   ['code', 'expand((x + y)^4)'],
   ['code', 'factor(x^6 - 1)'],
   ['code', 'f(x) = x^3 sin(x)\ndiff(f(x), x)'],
@@ -1854,23 +2041,35 @@ const WELCOME = [
   ['code', '2^200 + 1/3'],
 ];
 
-// The examples: the whole tour, then each of its sections on its own.
-const section = (title) => {
-  const i = WELCOME.findIndex(([t, s]) => t === 'text' && s.startsWith(`## ${title}`));
-  const j = WELCOME.findIndex(([t, s], k) => k > i && t === 'text' && s.startsWith('## '));
-  return WELCOME.slice(i, j < 0 ? undefined : j);
-};
+// The examples: the tour above, then the notebooks of web/notebooks/.
 const EXAMPLES = [
-  { title: 'Welcome tour', desc: 'algebra, calculus, matrices, plots', cells: WELCOME },
-  { title: 'Calculus', desc: 'derivatives, integrals, limits, series', cells: [['text', '# Calculus'], ...WELCOME.slice(1, 10)] },
-  { title: 'Linear algebra', desc: 'eigenvalues, inverses, Jordan form', cells: section('Linear algebra') },
-  { title: 'Complex analysis', desc: 'residues, contours, domain colouring', cells: section('Complex analysis') },
-  { title: 'Primes', desc: 'counting and factoring', cells: section('Primes') },
+  { id: 'welcome', title: 'Welcome tour', summary: 'Algebra, calculus, matrices, complex analysis, primes and plots, a few cells each.' },
+  ...NOTEBOOKS,
 ];
-function openExample(ex) {
-  newNotebook(lib.freshTitle(ex.title), { cells: ex.cells.map(([type, src]) => ({ type, src })) });
-  runAll();
+
+async function fetchExample(id) {
+  if (id === 'welcome') return { cells: WELCOME.map(([type, src]) => ({ type, src })) };
+  const r = await fetch(new URL(`./notebooks/${id}.md`, import.meta.url));
+  if (!r.ok) throw new Error(`${r.status}`);
+  return { cells: parseNotebook(await r.text()) };
 }
+
+/** Opens an example as a notebook of its own and runs it. One opened before
+ *  is reused, with your changes; Duplicate makes a fresh copy. */
+async function openExample(id) {
+  const known = lib.index.notebooks.find((n) => n.example === id);
+  if (known) { openNotebook(known.id); clearHash(); return true; }
+  const title = id === 'welcome' ? 'Welcome tour' : notebookTitle(id);
+  let doc;
+  try { doc = await fetchExample(id); } catch { toast(`Could not load the example “${title}”`); return false; }
+  newNotebook(lib.freshTitle(title), doc, { example: id });
+  clearHash();
+  scrollTo(0, 0);
+  runAll();
+  return true;
+}
+
+const clearHash = () => { if (location.hash) history.replaceState(null, '', location.pathname + location.search); };
 
 // ---------------------------------------------------------------------------
 // Startup
@@ -1919,13 +2118,22 @@ async function init() {
   });
   document.addEventListener('focusin', (e) => { if (state?.selected && e.target !== state.selected.el) select(null); });
   showHelp = buildHelp();
+  window.addEventListener('hashchange', () => {
+    const id = location.hash.match(/^#example=([\w-]+)$/)?.[1];
+    if (id) openExample(id);
+    const nb = location.hash.match(/^#nb=(.+)$/)?.[1];
+    if (nb) openShared(nb);
+  });
 
-  // A shared link opens its notebook; otherwise the tabs of last time.
+  // A shared link or an example link opens its notebook; otherwise the tabs
+  // of last time.
   const m = location.hash.match(/^#nb=(.+)$/);
+  const ex = location.hash.match(/^#example=([\w-]+)$/);
   let shown = false;
   const { open: openIds, active } = lib.index;
   for (const id of openIds) openNotebook(id, { show: false });
   if (m) shown = await openShared(m[1]);
+  else if (ex) shown = await openExample(ex[1]);
   if (!shown) {
     const id = active ?? openIds[0] ?? lib.all[0]?.id;
     if (id) openNotebook(id);

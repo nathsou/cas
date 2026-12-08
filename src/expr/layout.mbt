@@ -84,10 +84,10 @@ fn lay(e : Expr, ctx : Int32) -> Box {
       let items : Array[Box] = []
       for i, t in display_terms(ts) {
         if i == 0 {
-          items.push(lay(t, prec_add))
+          items.push(lay(t, if t is Add(_) { prec_add + 1 } else { prec_add }))
         } else if t.is_negative_term() {
           items.push(Op("-"))
-          items.push(lay(neg(t), prec_add + 1))
+          items.push(lay(neg_display(t), prec_add + 1))
         } else {
           items.push(Op("+"))
           items.push(lay(t, prec_add + 1))
@@ -186,6 +186,8 @@ fn lay(e : Expr, ctx : Int32) -> Box {
       let head = if ps.length() == 1 { items[0] } else { Paren(Row(items)) }
       pbox(Row([head, Op("↦"), lay(body, 0)]), ctx > 0)
     }
+    // p[1] shown as a subscript, p₁.
+    Fn("index", [a, i]) => SubSup(lay(a, prec_atom), Some(lay(i, 0)), None)
     Fn(name, args) => {
       let items : Array[Box] = []
       for i, a in args {

@@ -196,6 +196,18 @@ pub fn collect(e : Expr, pred : (Expr) -> Bool) -> Array[Expr] {
 ///|
 /// Polynomial-style degree of `e` in symbol x when e is a monomial-like
 /// term; used by printers to order sums naturally.
+/// -t for display. Keeps a sum inside a product whole (series terms such as
+/// -(x - 1)/2 are built without canonicalization).
+pub fn neg_display(t : Expr) -> Expr {
+  match t {
+    Mul([Num(r), f]) if r == @num.Rational::from_int(-1) => f
+    Mul([Num(r), .. rest]) if rest.iter().any(f => f is Add(_)) =>
+      Mul([Num(r.neg()), ..rest])
+    _ => neg(t)
+  }
+}
+
+///|
 pub fn term_degree(e : Expr) -> Double {
   match e {
     Sym(_) => 1.0

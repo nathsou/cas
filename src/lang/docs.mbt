@@ -10,7 +10,7 @@
 let doc_source : String =
   #|# Algebra
   #|expand(e: expr) | Multiply out products and powers. | expand((x + 1)^5) |
-  #|factor(e: expr) | Factor a polynomial over the rationals (also multivariate), or an integer. | factor(x^4 - 1) |
+  #|factor(e: expr) | Factor a polynomial or rational function over the rationals (also multivariate). | factor(x^4 - 1) |
   #|simplify(e: expr) | Try several rewritings and keep the simplest result. | simplify(sin(x)^2 + cos(x)^2) |
   #|cancel(e: expr) | Cancel common factors of a rational function. | cancel((x^2 - 1)/(x - 1)) |
   #|together(e: expr) | Combine a sum over a common denominator. | together(1/x + 1/y) |
@@ -41,7 +41,7 @@ let doc_source : String =
   #|# Calculus
   #|diff(f: expr, x: symbol, n?: integer | symbol) | Derivative; n-th derivative, or with respect to several variables in turn. | diff(sin(x) x^2, x) | D, derivative
   #|integrate(f: expr, x: symbol, a?: expr, b?: expr) | Indefinite integral, or definite from a to b. | integrate(x e^x, x) | int, integral
-  #|nintegrate(f: expr, x: symbol, a: number, b: number) | Numerical integral (tanh-sinh quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
+  #|nintegrate(f: expr, x: symbol, a: number, b: number) | Numerical integral (tanh-sinh and adaptive Gauss–Kronrod quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
   #|limit(f: expr, x: symbol, a: expr, dir?: "+" | "-") | Limit as x tends to a; dir "+" or "-" for a one-sided limit. | limit(sin(x)/x, x, 0) | lim
   #|series(f: expr, x: symbol, a?: expr, n?: integer) | Taylor or Laurent series around a, up to order n. | series(exp(x), x, 0, 6) | taylor
   #|sum(e: expr, k: symbol, a: expr, b: expr) | Sum over k from a to b; symbolic bounds and oo allowed. | sum(k^2, k, 1, n) |
@@ -183,6 +183,11 @@ let doc_source : String =
   #|N(e: expr) | Floating-point value (IEEE double). | N(pi) | evalf, float, numeric
   #|max(x: number | list, ...) | Largest of numbers, or of a list. | max(3, 7, 5) |
   #|min(x: number | list, ...) | Smallest of numbers, or of a list. | min([3, 7, 5]) |
+  #|# Random numbers
+  #|random(a?: number, b?: number, n?: integer | list) | A pseudo-random float uniform in [0, 1), or in [a, b); n of them, or an array of the given dimensions. | random(0, 1, 5) |
+  #|randint(a: integer, b: integer, n?: integer | list) | A pseudo-random integer from a to b inclusive; n of them, or an array of the given dimensions. | randint(1, 6, 10) | random_integer
+  #|seed(n: integer) | Restart the random numbers from the seed n, to make them reproducible. | seed(42) | seed_random
+  #|shuffle(xs: list) | The elements of xs in a random order. | shuffle(range(10)) |
   #|# Lists
   #|seq(e: expr, k: symbol, a: number, b: number, step?: number) | List of e for k from a to b. | seq(k^2, k, 1, 10) | table
   #|range(a: number, b?: number, step?: number) | Integers from 1 to a, or from a to b. | range(1, 10, 2) |
@@ -207,6 +212,9 @@ let doc_source : String =
   #|latex(e: expr) | LaTeX source of an expression. | latex(x^2/2) | tex
   #|text(e: expr) | Plain-text form of an expression, as a string. | text(x^2/2) | string
   #|if(cond: condition, a: expr, b?: expr) | a when cond is true, otherwise b. | if(3 > 2, "yes", "no") |
+  #|and(c: condition, ...) | True when every condition is true. | and(3 > 2, 2 > 1) |
+  #|or(c: condition, ...) | True when some condition is true. | or(1 > 2, 2 > 1) |
+  #|not(c: condition) | True when c is false. | not(2 > 3) |
   #|nest(f: function, x: expr, n: integer) | Apply f to x n times. | nest(t -> t^2 + 1, x, 2) |
   #|nestlist(f: function, x: expr, n: integer) | x and the results of applying f to it 1 to n times. | nestlist(t -> (t + 2/t)/2, 1, 3) |
   #|while(test: function, f: function, x: expr, max?: integer) | Apply f to x as long as test is true, at most max times (maxsteps() unless given; oo for no limit). | while(t -> t > 1, t -> t/2, 100) | nestwhile

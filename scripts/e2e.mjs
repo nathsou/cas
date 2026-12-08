@@ -183,7 +183,7 @@ const cases = [
   ["step(x, n, acc) = if(n == 0, acc, step(x, n - 1, acc + sin(x n)))\nstep(0.1, 100, 0.0)", "18.1033765843699"],
   ["f(x) = x^2\ng(x) = f(x) + 1\nf(x) = x^3\ng(2)", "9"],
   ["f(x) = [x, x^2][2] + 3!\nf(4)", "22"],
-  ["f(x) = if(x > 0, 1)\nf(-1)", ""],
+  ["if(-1 > 0, 1)", "(none)"],
   ["f(y) = sum(y^k, k, 0, 3)\nf(2)", "15"],
   // rounding to exact integers
   ["seq(floor(x^x), x, 4.81, 4.85, 0.01)", "[1910, 1960, 2011, 2063, 2117]"],
@@ -194,6 +194,70 @@ const cases = [
   ["s(x) = x^x\nnsolve(s(x) = 1998, x, 2)", "4.82743395909358"],
   ["nsolve(x^3 - x - 1, x, [1, 2])", "1.32471795724474"],
   ["nsolve(exp(x) = 1e6, x, 0)", "13.8155105579643"],
+  // Found while writing the reference manual.
+  ["tan(pi/12)", "2 - sqrt(3)"],
+  ["sin(pi/5)", "sqrt(10 - 2*sqrt(5))/4"],
+  ["gamma(-1/2)", "-2*sqrt(pi)"],
+  ["(1/2)!", "sqrt(pi)/2"],
+  ["erf(-x)", "-erf(x)"],
+  ["atanh(1)", "oo"],
+  ["total([[1,2],[3,4]])", "[4, 6]"],
+  ["sort([[2,1],[1,3],[1,2]])", "[[1, 2], [1, 3], [2, 1]]"],
+  ["select(v -> v == [1,2], [[1,2],[2,1]])", "[[1, 2]]"],
+  ["sqrt(2) + 1.0", "2.4142135623731"],
+  ["sum(1/k!, k, 0, oo)", "e"],
+  ["diff(atan2(y, x), x)", "-y/(x^2 + y^2)"],
+  ["abs(1 - pi)", "pi - 1"],
+  ["sign(1 - sqrt(2))", "-1"],
+  ["and(true, 2 > 1)", "true"],
+  ["or(false, 1 > 2)", "false"],
+  ["not(1 > 2)", "true"],
+  ["series(log(x), x, 1, 3)", "(x - 1) - (x - 1)^2/2 + O((x - 1)^3)"],
+  ["powmod(3, -1, 7)", "5"],
+  ["mod([5, 7], 3)", "[2, 1]"],
+  ["v = [1, 2]\nv[2] x", "2*x"],
+  ["length(poles(1/(z^3 - z - 1), z))", "3"],
+  ["contour_integral(1/(z^3 - z - 1), z, 0, 1)", "-1.47332380278347*I"],
+  // A narrow peak in a wide interval, and a kink: adaptive Gauss–Kronrod.
+  ["nintegrate(1/(1 + x^2), x, -1000, 1000)", "3.13959265425646"],
+  ["nintegrate(1/(x^4 + 1), x, -200, 200)", "2.22144138574585"],
+  ["nintegrate(exp(-(x - 300)^2), x, 0, 1000)", "1.77245385090552"],
+  ["nintegrate(floor(x), x, 0, 5)", "10.0"],
+  ["nintegrate(1/sqrt(x), x, 0, 1)", "2.0"],
+  // Random numbers: reproducible after seed, and in range.
+  ["seed(1)\nrandom()", "0.782634883023767"],
+  ["seed(1)\na = random(0, 1, 3)\nseed(1)\nif(a == [random(), random(), random()], 1, 0)", "1"],
+  ["x = random(2, 3, 1000);\n[min(x) >= 2, max(x) < 3]", "[true, true]"],
+  ["length(randint(1, 6, [3, 4])[2])", "4"],
+  ["if(sort(shuffle(range(20))) == range(20), 1, 0)", "1"],
+  ["d = randint(1, 6, 6000);\nmin(map(k -> length(select(r -> r == k, d)), range(6))) > 900", "true"],
+  ["length(random(0, 1, 10^5))", "100000"],
+  ["r(t) = random(0, t)", "r(t) = (defined)"],
+  // Calculus on a parameter: differentiate in it, then put its value in.
+  ["df(x) = diff(x^3, x)\ndf(2.0)", "12.0"],
+  ["df(x) = diff(x^3, x)\ndf(t^2)", "3*t^4"],
+  ["map(v -> diff(x^2 y + y^3, v), [x, y])", "[2*x*y, x^2 + 3*y^2]"],
+  ["g(x) = integrate(x^2, x)\ng(3)", "9"],
+  // Infinite sums.
+  ["sum(4/n^2, n, 1, oo)", "2*pi^2/3"],
+  ["sum((-1)^(k + 1)/k^2, k, 1, oo)", "pi^2/12"],
+  ["sum((-1)^(k + 1)/k, k, 1, oo)", "log(2)"],
+  ["sum(1/(2k - 1)^2, k, 1, oo)", "pi^2/8"],
+  ["sum(1/(2k + 1)^4, k, 0, oo)", "pi^4/96"],
+  ["sum(4 (-1)^k/(2k + 1), k, 0, oo)", "pi"],
+  // Big numbers: roots of large rationals and their values.
+  ["sqrt(7/1234567890123456789012345)", "sqrt(8641975230864197523086415)/1234567890123456789012345"],
+  ["N(sqrt(6 sum(1/k^2, k, 1, 1000)))", "3.14063805620594"],
+  ["N(1000!/999!)", "1000.0"],
+  // Syntax: a product after a factorial; infix and, or, not.
+  ["3! 2", "12"],
+  ["(2 + 1)! (1 + 1)", "12"],
+  ["x = 3\nx > 1 and x < 5", "true"],
+  ["x = 3\nx < 1 or not x == 3", "false"],
+  ["if(1 > 2 or 2 > 1 and 3 > 4, 1, 0)", "0"],
+  ["and(true, false)", "false"],
+  // An index into an unknown list prints as an index.
+  ["p -> p[1] + p[2]", "p -> p[1] + p[2]"],
 ];
 
 const errors = [
@@ -214,9 +278,24 @@ const errors = [
   ['nsolve(x^x = 1998, x, 2, 3)', /did not converge in 3 iterations/],
   ['nsolve(x^2 + 1, x, 1)', /stuck near x = 0/],
   ['nsolve(x^2 - 2, x, [5, 10])', /needs a sign change/],
+  ['root(8, 0)', /0-th root is undefined/],
+  ['N(pi, 50)', /IEEE doubles/],
+  ['nintegrate(a x, x, 0, 1)', /depends on a besides x/],
+  ['randint(5, 1)', /range 5..1 is empty/],
+  ['random(0, 1, -1)', /non-negative integer/],
+  ['seed(1.5)', /seed expects an integer/],
 ];
 
 let failed = 0;
+// Long lists are shown shortened; the value stays whole.
+{
+  K.kernel_reset();
+  const out = JSON.parse(K.kernel_eval('x = range(10^4)\nlength(x)')).outputs;
+  if (!/⋯ 9910 more ⋯/.test(out[0].text) || out[0].mathml.length > 20000 || out[1].text !== '10000') {
+    failed++;
+    console.log('FAIL long lists are not shortened in outputs');
+  }
+}
 const t0 = performance.now();
 for (const [src, want] of cases) {
   K.kernel_reset();

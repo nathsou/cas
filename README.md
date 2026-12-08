@@ -45,7 +45,7 @@ The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input. It 
 
 After building, `web/` is a static site with only relative paths, so it can be served from any folder of any web server. It needs HTTP, because browsers do not start module workers from `file://` pages.
 
-The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the notebook to GitHub Pages on every push to `main`. It installs the pinned MoonBit toolchain, runs the unit tests, builds the kernel, runs the end-to-end tests, and deploys `web/` only if everything passes. To use it, set **Settings → Pages → Source** to **GitHub Actions** once. To deploy without a push, run the workflow from the **Actions** tab. To upgrade MoonBit, change `MOONBIT_INSTALL_VERSION` in the workflow to the `moonc` version printed by `moon version --all`.
+The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the notebook to GitHub Pages on every push to `main`. It installs the pinned MoonBit toolchain, runs the unit tests, builds the kernel, runs the end-to-end tests, the reference manual's examples and the example notebooks on both builds, and deploys `web/` only if everything passes. To use it, set **Settings → Pages → Source** to **GitHub Actions** once. To deploy without a push, run the workflow from the **Actions** tab. To upgrade MoonBit, change `MOONBIT_INSTALL_VERSION` in the workflow to the `moonc` version printed by `moon version --all`.
 
 ## The notebook
 
@@ -71,7 +71,7 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 
 - **Shift+Enter** runs a cell and moves to the next one. **Ctrl+Enter** runs it and stays. **Alt+Enter** runs it and inserts a new cell below.
 - **Escape** leaves the editor and selects the cell. Then **j** and **k** (or the arrow keys) move between cells, **a** and **b** insert a cell above or below, **m** and **t** turn a cell into a math or text cell, **Enter** edits it and **Shift+Enter** runs it.
-- **Math** cells hold code; **Text** cells hold simple Markdown, with math between `$...$`. The **+ Math**, **+ Text** and **+ Plot** buttons between cells insert a new one.
+- **Math** cells hold code; **Text** cells hold simple Markdown, with math between `$...$` or `$$...$$`, written in the input language (`x^2/2`, `sqrt(x)`) or in LaTeX (`\frac{x^2}{2}`). The **+ Math**, **+ Text** and **+ Plot** buttons between cells insert a new one.
 - **Status.** The line under each cell says what happened: queued, running (with a timer and a **Stop** button), the time it took, an error, or why it re-ran (*Re-ran because a changed*). A cell you edited after running it has a dashed amber border until it runs again. A syntax error is underlined at its position.
 - **Reactive updates.** When you re-run a cell that assigns a variable, the cells that use that variable re-run too. Turn the **Reactive** switch off to stop this. The affected cells are then marked as out of date instead.
 - **Stop** ends a long computation by restarting the worker. The cells that ran before it are then replayed to restore your variables, and the stopped cell says so.
@@ -83,8 +83,12 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 
 - **Completion.** Suggestions appear as you type, or with **Tab** and **Ctrl+Space**. They cover every builtin, its aliases, and the functions and variables defined in the notebook, and they show the typed signature, description and an example of the selected function. A function name typed in full stays listed, so its documentation is still there until you type `(`. Tab accepts a suggestion. Enter does too, once you have moved through the list with the arrow keys.
 - **Signature help.** Inside a call, a tooltip shows the function's parameters with their types (`expr`, `symbol`, `integer`, `matrix`, …), highlights the one you are typing, and explains what that argument's type means. The Reference pane lists every argument type.
-- **Hover and go to definition.** Hover over a name to see its documentation, or the line where you defined it. **⌘-click** (Ctrl-click on Windows and Linux) or **F12** jumps to the definition in effect, which is the last one above the cell. For a builtin, it opens the function's Reference entry. While ⌘ is held, names you can jump from are underlined.
-- **Reference.** **F1** opens the Reference pane at the function under the caret. While you type, its *At the caret* card follows the function you are in. The pane documents every function, with a search box and examples that run in a new cell. `help(name)` prints the same entry in a cell, and `help()` lists all functions by topic.
+- **Hover and go to definition.** Hover over a name to see its documentation, or the line where you defined it. **⌘-click** (Ctrl-click on Windows and Linux) or **F12** jumps to the definition in effect, which is the last one above the cell. For a builtin, it opens the function's reference page. While ⌘ is held, names you can jump from are underlined.
+- **Reference manual.** **F1** opens the reference page of the function under the caret in the Reference pane, which widens to show it. Every function has a page in the style of a mathematical handbook: its forms, details on the definitions, conventions and branch cuts it uses, and examples grouped into basic examples, scope, applications, properties and relations, possible issues and neat examples. Formulas are typeset with MathML, examples show their recorded results and run in a new cell when clicked, and each topic has an overview page. Without a page open, the pane lists every function with a search box, and its *At the caret* card follows the function you are typing. `help(name)` prints a short entry in a cell, and `help()` lists all functions by topic.
+
+### Examples
+
+**All notebooks** (and the ⌘K palette) has twelve example notebooks, each of which opens as a notebook of its own and runs: a short tour, then introductions to calculus, linear algebra, complex analysis, finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). Opening an example again returns to the notebook it made. A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/).
 
 ## The language
 
@@ -112,6 +116,7 @@ nest(t -> (t + 2/t)/2, 1, 3)              # 577/408, three Newton steps towards 
 while(t -> t > 1, t -> t/2, 100)          # 25/32
 count(n, acc) = if(n == 0, acc, count(n - 1, acc + 1))
 count(10^6, 0)                            # a tail call: runs in a loop
+select(n -> isprime(n) and not isprime(n + 2), range(50))   # infix and, or, not
 ```
 
 A call that is the last thing a function does (a *tail call*, including through the branches of `if`) reuses the current call instead of nesting, so tail recursion has no depth limit. Other recursion nests and stops with "recursion too deep" when the JavaScript stack runs out, after about 500 to 800 levels in Chrome or Node. A loop (`while`, or recursion through tail calls) may take at most a million steps, so that a mistake ends with an error rather than a hang; `maxsteps(oo)` lifts that limit, and with it the language is Turing complete. In the notebook, **Stop** interrupts any computation.
@@ -134,12 +139,15 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Number theory | `factorint` `isprime` `nextprime` `prevprime` `primes` `primepi` `prime` `primefactors` `totient` `carmichael` `divisors` `sigma` `numdivisors` `mobius` `jacobi` `legendre` `mod` `powmod` `modinv` `gcdex` `crt` `order` `primitive_root` `discrete_log` `sqrtmod` `fibonacci` `lucas` `primorial` `digits` `isqrt` `iroot` `issquare` `binomial` `n!` |
 | Complex analysis | `re` `im` `conjugate` `abs` `arg` `expand_complex` `polar` `from_polar` `residue` `residues` `poles` `contour_integral` `laurent` `is_analytic` `cauchy_riemann` `harmonic_conjugate` |
 | Numbers | `N` `floor` `ceil` `round` `trunc` (exact integers, also from floats) |
+| Random numbers | `random` `randint` `seed` `shuffle` (xoshiro128**, seeded per session) |
 | Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
-| Control | `if` `nest` `nestlist` `while` `maxsteps` |
+| Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |
 | Other | `latex` `text` `clear` `help` |
 
-Every function is documented in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the notebook's **Reference** pane, `help(name)` and the REPL's `?name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
+Every function has a short entry in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the index of the notebook's **Reference** pane, `help(name)` and the REPL's `??name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
+
+The reference manual is in [`web/reference/`](web/reference/), one Markdown file per topic, with a page for each function: about 200 pages and 1300 examples. The notebook's Reference pane shows it, and the REPL's `?name` prints a page as plain text. Each example block records the inputs and the outputs the kernel gave, and `node scripts/reference.mjs` runs them again and reports any output that changed, so the manual cannot drift from the kernel (`--update` records the new outputs).
 
 ## How it works
 
@@ -153,6 +161,8 @@ src/
   lang/     parser and evaluator for the notebook language
   kernel/   JSON protocol exported to JavaScript and WebAssembly
 web/        notebook (app.js), plots (plot.js), worker (worker.js), kernel loaders
+  reference/  the reference manual, one Markdown file per topic
+  notebooks/  the example notebooks (Markdown: ```cas blocks are code cells)
 scripts/    build, static server, REPL, tests, benchmarks
 ```
 
@@ -163,7 +173,7 @@ scripts/    build, static server, REPL, tests, benchmarks
 - **Complex numbers** stay exact: arithmetic on `a + b I` gives `a + b I` again, and roots of negative numbers take their principal value, so `(-1)^(1/3)` is `1/2 + sqrt(3)*I/2`. Residues come from Laurent coefficients, which are computed at increasing precision until two agree. `poles` factors the denominator, solving polynomial factors exactly and enumerating the zeros of `sin`, `cos`, `sinh` and `cosh` inside a disc. `contour_integral` applies the residue theorem. `cplot` evaluates the function on a grid in floating-point complex arithmetic (including a Lanczos Γ) and colours each point by its argument and modulus.
 - **Linear algebra** is exact over expressions. The Jordan form comes from the ranks of powers of `A - λI`, and matrix functions such as `expm` from Hermite interpolation on the eigenvalues. The pseudo-inverse uses a rank factorization.
 - **Prime counting** uses the Lucy Hedgehog algorithm (about n^(3/4) operations); `prime(n)` inverts it with a bracketing estimate and finishes with a segmented sieve. Modular square roots use Tonelli–Shanks, discrete logarithms baby-step giant-step, and `crt` also accepts moduli that are not coprime.
-- **Numerics** use tanh-sinh quadrature and Aberth's method for all polynomial roots. `nsolve` uses a damped Newton's method: a step that does not decrease |f| (or overflows) is halved until it does, so `nsolve(x^x = 1998, x, 2)` converges where plain Newton jumps to x ≈ 296. Given a bracket `[a, b]`, it keeps Newton steps inside it and bisects when a step would leave it; a fourth argument sets the number of iterations (100 by default).
+- **Numerics** use tanh-sinh quadrature checked against adaptive Gauss–Kronrod (which catches narrow peaks and kinks that tanh-sinh steps over), and Aberth's method for all polynomial roots. `nsolve` uses a damped Newton's method: a step that does not decrease |f| (or overflows) is halved until it does, so `nsolve(x^x = 1998, x, 2)` converges where plain Newton jumps to x ≈ 296. Given a bracket `[a, b]`, it keeps Newton steps inside it and bisects when a step would leave it; a fourth argument sets the number of iterations (100 by default).
 
 ## Performance
 
@@ -211,11 +221,19 @@ moon test                         # unit tests of each MoonBit package (JavaScri
 ```
 
 ```bash
-node scripts/e2e.mjs              # 180+ end-to-end checks of the compiled kernel
+node scripts/e2e.mjs              # 260+ end-to-end checks of the compiled kernel
 ```
 
 ```bash
 KERNEL=web/kernel-wasm.js node scripts/e2e.mjs   # the same checks on the WebAssembly build
+```
+
+```bash
+node scripts/reference.mjs        # runs every example of the reference manual and compares the outputs
+```
+
+```bash
+node scripts/notebooks.mjs        # runs every example notebook, as Run all does; --show prints the outputs
 ```
 
 ```bash

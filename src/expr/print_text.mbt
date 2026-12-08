@@ -141,10 +141,12 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       let terms = display_terms(ts)
       for i, t in terms {
         if i == 0 {
-          sb.write_string(text_prec(t, prec_add))
+          // A series term (x - a) that leads keeps its parentheses.
+          let c = if t is Add(_) { prec_add + 1 } else { prec_add }
+          sb.write_string(text_prec(t, c))
         } else if t.is_negative_term() {
           sb.write_string(" - ")
-          sb.write_string(text_prec(neg(t), prec_add + 1))
+          sb.write_string(text_prec(neg_display(t), prec_add + 1))
         } else {
           sb.write_string(" + ")
           sb.write_string(text_prec(t, prec_add + 1))
@@ -199,6 +201,8 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       }
       paren_if(head + " -> " + text_prec(body, 0), ctx > prec_rel + 1)
     }
+    // An index into a value that is not known yet, as in p -> p[1].
+    Fn("index", [a, i]) => text_prec(a, prec_atom) + "[" + text_prec(i, 0) + "]"
     Fn(name, args) =>
       name + "(" + args.map(a => text_prec(a, 0)).join(", ") + ")"
     List(xs) => "[" + xs.map(a => text_prec(a, 0)).join(", ") + "]"

@@ -91,14 +91,56 @@ fn inside(p : Expr, disc : Disc) -> Result[Bool, String] {
 }
 
 ///|
+fn has_float(e : Expr) -> Bool {
+  @expr.collect(e, x => x is Float(_)).length() > 0
+}
+
+///|
+fn value_at(e : Expr, z : String, p : Expr) -> @expr.Cpx? {
+  @expr.complex_value(@expr.evalf(@expr.subs(e, Sym(z), p)))
+}
+
+///|
+/// Order of a pole at a numerical root p of the denominator: the
+/// multiplicity of p in the denominator, when the numerator does not vanish
+/// there.
+fn numeric_order(
+  num : Expr,
+  den : Expr,
+  z : String,
+  p : Expr,
+) -> Result[Int, String] {
+  let mut d = den
+  let mut m = 0
+  while m < 8 {
+    d = @calc.diff(d, z)
+    m = m + 1
+    match value_at(d, z, p) {
+      Some(v) if v.abs() > 1.0e-6 => break
+      Some(_) => ()
+      None => return Err("cannot evaluate the denominator at \{@expr.to_text(p)}")
+    }
+  }
+  match value_at(num, z, p) {
+    Some(v) if v.abs() > 1.0e-9 => Ok(m)
+    _ => Err("cannot decide whether \{@expr.to_text(p)} is a pole")
+  }
+}
+
+///|
 /// Poles of f in z with their orders, optionally only those inside a disc.
 pub fn poles(
   f : Expr,
   z : String,
   disc : Disc?,
 ) -> Result[Array[(Expr, Int)], String] {
+  for name in ["gamma", "zeta", "polygamma", "digamma"] {
+    if @expr.has_fn(f, name) {
+      return Err("cannot find the poles of \{name}")
+    }
+  }
   let g = @poly.together(@calc.rewrite_trig(f))
-  let (_, den) = g.numer_denom()
+  let (num, den) = g.numer_denom()
   let factors = match den {
     Mul(fs) => fs
     d => [d]
@@ -126,6 +168,15 @@ pub fn poles(
         }
       None => ()
     }
+    // Roots found numerically are not exact zeros of the denominator, so
+    // the Laurent expansion would not see the pole.
+    if has_float(p) {
+      match numeric_order(num, den, z, p) {
+        Ok(k) => out.push((p, k))
+        Err(msg) => return Err(msg)
+      }
+      continue
+    }
     match @calc.laurent_order(@calc.rewrite_trig(f), z, p) {
       Some(v) => if v < 0 { out.push((p, -v)) }
       None => return Err("cannot expand \{@expr.to_text(f)} around \{@expr.to_text(p)}")
@@ -146,7 +197,18 @@ pub fn residues(
     Err(m) => return Err(m)
   }
   let out : Array[(Expr, Expr)] = []
+  let (num, den) = @poly.together(@calc.rewrite_trig(f)).numer_denom()
   for pk in ps {
+    if has_float(pk.0) {
+      // Simple numerical pole: the residue is N(p)/D'(p).
+      guard pk.1 == 1 &&
+        value_at(num, z, pk.0) is Some(n) &&
+        value_at(@calc.diff(den, z), z, pk.0) is Some(d) else {
+        return Err("cannot compute the residue at the numerical pole \{@expr.to_text(pk.0)}")
+      }
+      out.push((pk.0, @expr.cpx_to_expr(n.div(d))))
+      continue
+    }
     match @calc.residue(@calc.rewrite_trig(f), z, pk.0) {
       Some(r) => out.push((pk.0, r))
       None => return Err("cannot compute the residue at \{@expr.to_text(pk.0)}")
@@ -160,6 +222,21 @@ pub fn residues(
 /// residue theorem.
 pub fn contour_integral(f : Expr, z : String, disc : Disc) -> Result[Expr, String] {
   match residues(f, z, Some(disc)) {
+    Ok(rs) if rs.iter().any(p => has_float(p.1)) => {
+      // Numerical residues: sum as floats and drop the rounding noise.
+      let mut t : @expr.Cpx = { re: 0.0, im: 0.0 }
+      let mut scale = 0.0
+      for p in rs {
+        guard @expr.complex_value(@expr.evalf(p.1)) is Some(v) else {
+          return Err("cannot evaluate the residue at \{@expr.to_text(p.0)}")
+        }
+        t = t.add(v)
+        scale = scale + v.abs()
+      }
+      let chop = fn(x : Double) { if x.abs() <= 1.0e-12 * scale { 0.0 } else { x } }
+      let sum = @expr.cpx_to_expr({ re: chop(t.re), im: chop(t.im) })
+      Ok(@expr.mul([@expr.two, @expr.pi, @expr.imag, sum]))
+    }
     Ok(rs) => {
       let total = @expr.add(rs.map(p => p.1))
       let v = @expr.mul([@expr.two, @expr.pi, @expr.imag, total])

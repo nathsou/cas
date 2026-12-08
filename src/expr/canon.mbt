@@ -52,12 +52,23 @@ pub fn add(terms : Array[Expr]) -> Expr {
   if neg_inf {
     return neg_infinity
   }
-  let out : Array[Expr] = []
+  let mut out : Array[Expr] = []
   for rest, c in collected {
     if c.is_zero() {
       continue
     }
     out.push(make_term(c, rest))
+  }
+  // A float makes the closed real terms float too: sqrt(2) + 1.0 = 2.414...
+  if coef is F(_) {
+    let kept : Array[Expr] = []
+    for t in out {
+      match real_value(t) {
+        Some(v) => coef = coef.add(F(v))
+        None => kept.push(t)
+      }
+    }
+    out = kept
   }
   out.sort_by(cmp)
   if !coef.is_zero() || (coef is F(_) && out.length() == 0) {
@@ -224,6 +235,18 @@ pub fn mul(factors : Array[Expr]) -> Expr {
   if coef.is_zero() {
     return zero
   }
+  // A float coefficient absorbs the closed real factors: 2.0*pi = 6.28...
+  if coef is F(_) && out.iter().any(f => real_value(f) is Some(_)) {
+    let kept : Array[Expr] = []
+    for f in out {
+      match real_value(f) {
+        Some(v) => coef = coef.mul(F(v))
+        None => kept.push(f)
+      }
+    }
+    kept.push(coef.to_expr())
+    return mul(kept)
+  }
   // Distribute a rational coefficient over a single sum: 2*(x+1) = 2*x+2.
   if out.length() == 1 && out[0] is Add(ts) && coef is Q(_) && !coef.is_one() {
     return add(ts.map(t => mul([coef.to_expr(), t])))
@@ -250,6 +273,8 @@ pub fn pow(b : Expr, e : Expr) -> Expr {
     (Float(x), Num(q)) => float_pow(x, q.to_double(), b, e)
     (Num(r), Float(y)) => float_pow(r.to_double(), y, b, e)
     (Float(x), Float(y)) => float_pow(x, y, b, e)
+    // A closed real base with a float exponent: pi^2.0 = 9.869...
+    (_, Float(y)) if real_value(b) is Some(x) => float_pow(x, y, b, e)
     (Num(r), _) if r.is_zero() =>
       if e.is_negative_term() {
         complex_infinity
@@ -427,11 +452,13 @@ fn integer_pow(n : @num.Integer, q : @num.Rational) -> Expr {
       groups[j] = groups.get(j).unwrap_or(@num.Integer::one()) * p
     }
   }
-  let factors : Array[Expr] = []
+  // Unfactored part: rest^(a/m), in the same factor as the primes with
+  // that exponent. Two numeric powers with one exponent would be merged by
+  // `mul` and split again here, forever.
   if !rest.is_one() {
-    // Unfactored part: keep rest^(a/m) as is.
-    factors.push(Pow(Num(@num.Rational::from_integer(rest)), Num(frac)))
+    groups[ai] = groups.get(ai).unwrap_or(@num.Integer::one()) * rest
   }
+  let factors : Array[Expr] = []
   for j, base in groups {
     factors.push(
       Pow(
@@ -512,4 +539,16 @@ pub impl Div for Expr with fn div(a, b) {
 ///|
 pub impl Neg for Expr with fn neg(a) {
   neg(a)
+}
+
+///|
+/// The value of a closed expression that is a finite real number.
+fn real_value(e : Expr) -> Double? {
+  if e is (Num(_) | Float(_)) || free_symbols(e).length() > 0 {
+    return None
+  }
+  match complex_value(e) {
+    Some(z) if z.im == 0.0 && !z.re.is_nan() && !z.re.is_inf() => Some(z.re)
+    _ => None
+  }
 }

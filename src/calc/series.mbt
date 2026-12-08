@@ -561,15 +561,28 @@ pub fn series(e : Expr, x : String, a : Expr, n : Int32) -> Expr {
     None => Fn("series", [e, Sym(x), a, ex_int(n)])
     Some(s) => {
       let terms : Array[Expr] = []
+      let mut linear : Expr? = None
       for i, c in s.cs {
         let k = s.val + i
         if k >= s.prec || k >= n {
           break
         }
-        terms.push(@expr.mul([c, @expr.pow(back, ex_int(k))]))
+        // Keep (x - a) whole in the linear term: the canonical product would
+        // distribute a numeric coefficient and merge it with the constant.
+        match (k, back, c) {
+          (1, Add(_), Num(r)) if r == @num.Rational::from_int(1) =>
+            linear = Some(back)
+          (1, Add(_), Num(r)) if !r.is_zero() => linear = Some(Mul([c, back]))
+          _ => terms.push(@expr.mul([c, @expr.pow(back, ex_int(k))]))
+        }
       }
       terms.push(Fn("O", [@expr.pow(back, ex_int(Int32::min(s.prec, n)))]))
-      @expr.add(terms)
+      let sum = @expr.add(terms)
+      match (linear, sum) {
+        (None, _) => sum
+        (Some(l), Add(ts)) => Add([..ts, l])
+        (Some(l), t) => Add([t, l])
+      }
     }
   }
 }

@@ -36,29 +36,137 @@ fn sin_twelfths(k : Int32) -> Expr {
 }
 
 ///|
+fn rsqrt(e : Expr) -> Expr {
+  pow(e, half)
+}
+
+///|
+/// sin(k*pi/8) for k = 0..4.
+fn sin_table8() -> Array[Expr] {
+  [
+    zero,
+    mul([half, rsqrt(sub(Expr::int(2), sqrt2))]),
+    mul([half, sqrt2]),
+    mul([half, rsqrt(add([Expr::int(2), sqrt2]))]),
+    one,
+  ]
+}
+
+///|
+/// sin(k*pi/10) for k = 0..5.
+fn sin_table10() -> Array[Expr] {
+  let sqrt5 = rsqrt(Expr::int(5))
+  let q = Expr::rat(1, 4)
+  [
+    zero,
+    mul([q, sub(sqrt5, one)]),
+    mul([q, rsqrt(sub(Expr::int(10), mul([two, sqrt5])))]),
+    mul([q, add([sqrt5, one])]),
+    mul([q, rsqrt(add([Expr::int(10), mul([two, sqrt5])]))]),
+    one,
+  ]
+}
+
+///|
+/// tan(k*pi/d) for k = 0..d/2 (d = 12 or 8); the last entry is the pole.
+fn tan_table(d : Int32) -> Array[Expr] {
+  if d == 12 {
+    [
+      zero,
+      sub(two, sqrt3),
+      mul([Expr::rat(1, 3), sqrt3]),
+      one,
+      sqrt3,
+      add([two, sqrt3]),
+      complex_infinity,
+    ]
+  } else {
+    [zero, sub(sqrt2, one), one, add([sqrt2, one]), complex_infinity]
+  }
+}
+
+///|
+/// 1/sin(k*pi/d) for k = 0..d/2 (d = 12 or 8).
+fn csc_table(d : Int32) -> Array[Expr] {
+  if d == 12 {
+    [
+      complex_infinity,
+      add([sqrt6, sqrt2]),
+      two,
+      sqrt2,
+      mul([Expr::rat(2, 3), sqrt3]),
+      sub(sqrt6, sqrt2),
+      one,
+    ]
+  } else {
+    [
+      complex_infinity,
+      rsqrt(add([Expr::int(4), mul([two, sqrt2])])),
+      sqrt2,
+      rsqrt(sub(Expr::int(4), mul([two, sqrt2]))),
+      one,
+    ]
+  }
+}
+
+///|
+/// f(k*pi/d) for a function odd and 2pi-periodic, antiperiodic with period
+/// pi, symmetric about pi/2 (sin, csc), from its values for k = 0..d/2.
+fn sin_like(table : Array[Expr], k : Int32, d : Int32) -> Expr {
+  let k = (k % (2 * d) + 2 * d) % (2 * d)
+  if k >= d {
+    let v = sin_like(table, k - d, d)
+    if v == complex_infinity { v } else { neg(v) }
+  } else if k <= d / 2 {
+    table[k]
+  } else {
+    table[d - k]
+  }
+}
+
+///|
+/// tan(k*pi/d): odd with period pi.
+fn tan_like(table : Array[Expr], k : Int32, d : Int32) -> Expr {
+  let k = (k % d + d) % d
+  if k <= d / 2 {
+    table[k]
+  } else {
+    neg(table[d - k])
+  }
+}
+
+///|
+/// If x = r*pi with r a multiple of 1/d for one of the given denominators,
+/// returns (k, d) with x = k*pi/d.
+fn pi_fraction(x : Expr, dens : Array[Int32]) -> (Int32, Int32)? {
+  guard pi_multiple(x) is Some(r) else { return None }
+  for d in dens {
+    let k = r * @num.Rational::from_int(d)
+    if k.is_integer() {
+      return Some((k.num().fmod(@num.Integer::from_int(4 * d)).to_int().unwrap(), d))
+    }
+  }
+  None
+}
+
+///|
+/// sin(x) for x a multiple of pi/12, pi/10 or pi/8.
+fn sin_exact(x : Expr) -> Expr? {
+  match pi_fraction(x, [12, 10, 8]) {
+    Some((k, 12)) => Some(sin_twelfths(k))
+    Some((k, 10)) => Some(sin_like(sin_table10(), k, 10))
+    Some((k, d)) => Some(sin_like(sin_table8(), k, d))
+    None => None
+  }
+}
+
+///|
 /// If e = r*pi for a rational r, returns r.
 pub fn pi_multiple(e : Expr) -> @num.Rational? {
   match e {
     Const("pi") => Some(@num.Rational::one())
     Mul([Num(r), Const("pi")]) => Some(r)
     _ => if e.is_zero() { Some(@num.Rational::zero()) } else { None }
-  }
-}
-
-///|
-/// For sin/cos of a rational multiple of pi with denominator dividing 12,
-/// returns k such that the argument is k*pi/12.
-fn twelfths(e : Expr) -> Int32? {
-  match pi_multiple(e) {
-    Some(r) => {
-      let k = r * @num.Rational::from_int(12)
-      if k.is_integer() {
-        k.num().fmod(@num.Integer::from_int(24)).to_int()
-      } else {
-        None
-      }
-    }
-    None => None
   }
 }
 
@@ -97,6 +205,7 @@ fn float_of(e : Expr) -> Double {
 ///|
 let odd_functions : Array[String] = [
   "sin", "tan", "cot", "csc", "asin", "atan", "sinh", "tanh", "asinh", "atanh",
+  "erf",
 ]
 
 ///|
@@ -137,6 +246,12 @@ pub fn func(name : String, args : Array[Expr]) -> Expr {
           Expr::integer(@num.Integer::factorial(n))
         Some(n) if n < 0 => complex_infinity
         _ => Fn(name, args)
+      }
+    // x! = Γ(x + 1), which is known in closed form at half-integers.
+    ("factorial", [Num(r)]) =>
+      match func("gamma", [Num(r + @num.Rational::from_int(1))]) {
+        Fn("gamma", _) => Fn(name, args)
+        v => v
       }
     ("atan2", [y, x]) => atan2_value(y, x)
     ("binomial", [Num(n), Num(k)]) if n.is_integer() && k.is_integer() =>
@@ -320,8 +435,8 @@ pub fn erf_double(x : Double) -> Double {
 fn special_value(name : String, x : Expr) -> Expr? {
   match name {
     "sin" =>
-      match twelfths(x) {
-        Some(k) => Some(sin_twelfths(k))
+      match sin_exact(x) {
+        Some(v) => Some(v)
         None =>
           match x {
             Fn("asin", [y]) => Some(y)
@@ -334,8 +449,8 @@ fn special_value(name : String, x : Expr) -> Expr? {
           }
       }
     "cos" =>
-      match twelfths(x) {
-        Some(k) => Some(sin_twelfths(k + 6))
+      match sin_exact(add([x, mul([half, pi])])) {
+        Some(v) => Some(v)
         None =>
           match x {
             Fn("acos", [y]) => Some(y)
@@ -347,15 +462,8 @@ fn special_value(name : String, x : Expr) -> Expr? {
           }
       }
     "tan" =>
-      match twelfths(x) {
-        Some(k) => {
-          let c = sin_twelfths(k + 6)
-          if c.is_zero() {
-            Some(complex_infinity)
-          } else {
-            Some(div(sin_twelfths(k), c))
-          }
-        }
+      match pi_fraction(x, [12, 8]) {
+        Some((k, d)) => Some(tan_like(tan_table(d), k, d))
         None =>
           match x {
             Fn("atan", [y]) => Some(y)
@@ -363,28 +471,31 @@ fn special_value(name : String, x : Expr) -> Expr? {
           }
       }
     "cot" | "sec" | "csc" =>
-      match twelfths(x) {
-        Some(k) => {
-          let s = sin_twelfths(k)
-          let c = sin_twelfths(k + 6)
-          let (n, d) = match name {
-            "cot" => (c, s)
-            "sec" => (one, c)
-            _ => (one, s)
-          }
-          if d.is_zero() {
-            Some(complex_infinity)
-          } else {
-            Some(div(n, d))
-          }
-        }
+      // cot x = tan(pi/2 - x), sec x = csc(x + pi/2).
+      match pi_fraction(x, [12, 8]) {
+        Some((k, d)) =>
+          Some(
+            match name {
+              "cot" => tan_like(tan_table(d), d / 2 - k, d)
+              "sec" => sin_like(csc_table(d), k + d / 2, d)
+              _ => sin_like(csc_table(d), k, d)
+            },
+          )
         None => None
       }
     "asin" => inverse_sin(x)
     "acos" =>
-      match inverse_sin(x) {
-        Some(v) => Some(sub(mul([half, pi]), v))
-        None => None
+      // acos(-y) = pi - acos(y)
+      if x.is_negative_term() {
+        match inverse_sin(neg(x)) {
+          Some(v) => Some(add([mul([half, pi]), v]))
+          None => None
+        }
+      } else {
+        match inverse_sin(x) {
+          Some(v) => Some(sub(mul([half, pi]), v))
+          None => None
+        }
       }
     "atan" =>
       if x.is_zero() {
@@ -400,15 +511,26 @@ fn special_value(name : String, x : Expr) -> Expr? {
       } else if x is Const("-oo") {
         Some(mul([Expr::rat(-1, 2), pi]))
       } else {
-        None
+        inverse_tan(x)
       }
     "sinh" | "tanh" | "asinh" | "atanh" =>
-      if x.is_zero() {
-        Some(zero)
-      } else {
-        None
+      match (name, x) {
+        (_, _) if x.is_zero() => Some(zero)
+        ("sinh", Fn("asinh", [y])) | ("tanh", Fn("atanh", [y])) => Some(y)
+        ("sinh" | "asinh", Const("oo")) => Some(x)
+        ("sinh" | "asinh", Const("-oo")) => Some(x)
+        ("tanh", Const("oo")) => Some(one)
+        ("tanh", Const("-oo")) => Some(minus_one)
+        ("atanh", Num(r)) if r.is_one() => Some(infinity)
+        _ => None
       }
-    "cosh" => if x.is_zero() { Some(one) } else { None }
+    "cosh" =>
+      match x {
+        _ if x.is_zero() => Some(one)
+        Fn("acosh", [y]) => Some(y)
+        Const("oo" | "-oo") => Some(infinity)
+        _ => None
+      }
     "acosh" => if x.is_one() { Some(zero) } else { None }
     "log" => log_value(x)
     "abs" => abs_value(x)
@@ -416,6 +538,14 @@ fn special_value(name : String, x : Expr) -> Expr? {
       match x {
         Num(r) => Some(Expr::int(r.sign()))
         Const("pi" | "E" | "oo") => Some(one)
+        Const("-oo") => Some(minus_one)
+        _ if free_symbols(x).length() == 0 =>
+          // A closed real number such as 1 - sqrt(2): its sign numerically.
+          match evalf(x) {
+            Float(d) if d > 1.0e-9 => Some(one)
+            Float(d) if d < -1.0e-9 => Some(minus_one)
+            _ => None
+          }
         _ => None
       }
     "floor" | "ceil" | "round" | "trunc" => integer_part(name, x)
@@ -435,6 +565,17 @@ fn special_value(name : String, x : Expr) -> Expr? {
               let num = @num.Integer::factorial(2 * n)
               let den = @num.Integer::from_int(4).pow(n) *
                 @num.Integer::factorial(n)
+              Some(mul([Num(@num.Rational::new(num, den)), sqrt(pi)]))
+            }
+            _ => None
+          }
+        Num(r) if r.den() == @num.Integer::from_int(2) =>
+          // gamma(1/2 - n) = (-4)^n n! / (2n)! sqrt(pi)
+          match (half_q - r).to_int() {
+            Some(n) if n <= 2000 => {
+              let num = @num.Integer::from_int(-4).pow(n) *
+                @num.Integer::factorial(n)
+              let den = @num.Integer::factorial(2 * n)
               Some(mul([Num(@num.Rational::new(num, den)), sqrt(pi)]))
             }
             _ => None
@@ -491,7 +632,37 @@ fn inverse_sin(x : Expr) -> Expr? {
       return Some(entry.1)
     }
   }
+  // The other angles k*pi/d of the exact tables, in [0, pi/2].
+  for d in [12, 10, 8] {
+    let t = if d == 12 {
+      [sin_twelfths(1), sin_twelfths(5)]
+    } else if d == 10 {
+      sin_table10()
+    } else {
+      sin_table8()
+    }
+    for k, v in t {
+      if v == x {
+        let k = if d == 12 && k == 1 { 5 } else if d == 12 { 1 } else { k }
+        return Some(mul([Expr::rat(k, d), pi]))
+      }
+    }
+  }
   // asin(sin(y)) = y only holds on [-pi/2, pi/2], so it is not applied.
+  None
+}
+
+///|
+/// atan of the exact values of tan at multiples of pi/12 and pi/8.
+fn inverse_tan(x : Expr) -> Expr? {
+  for d in [12, 8] {
+    let t = tan_table(d)
+    for k in 0..<(d / 2) {
+      if t[k] == x {
+        return Some(mul([Expr::rat(k, d), pi]))
+      }
+    }
+  }
   None
 }
 

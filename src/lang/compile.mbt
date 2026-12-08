@@ -69,6 +69,29 @@ fn slot_of(slots : Array[String], name : String) -> Int32? {
 }
 
 ///|
+/// Builtins whose second argument is the variable of the operation, as in
+/// diff(f(x), x). When that variable is a parameter with a value, as in
+/// df(x) = diff(f(x), x) called as df(2), the operation is done on the
+/// symbol and the value substituted afterwards (see `Session::call_other`).
+fn is_calculus_name(name : String) -> Bool {
+  match name {
+    "diff"
+    | "D"
+    | "derivative"
+    | "integrate"
+    | "int"
+    | "integral"
+    | "series"
+    | "taylor"
+    | "limit"
+    | "lim"
+    | "laurent"
+    | "residue" => true
+    _ => false
+  }
+}
+
+///|
 fn compile_code(ast : Ast, slots : Array[String]) -> Code {
   let go = a => compile_code(a, slots)
   match ast {
@@ -96,7 +119,11 @@ fn compile_code(ast : Ast, slots : Array[String]) -> Code {
       match slot_of(slots, name) {
         Some(i) => KCallSlot(i, name, args.map(go))
         None =>
-          if is_lazy_name(name) {
+          if is_lazy_name(name) ||
+            (args.length() >= 2 &&
+            is_calculus_name(name) &&
+            args[1] is AIdent(v) &&
+            slot_of(slots, v) is Some(_)) {
             KAst(ast)
           } else {
             KCall(name, args.map(go))

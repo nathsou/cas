@@ -82,6 +82,8 @@ pub(all) enum Outcome {
   Defined(String, Array[String], @expr.Expr)
 }
 
+type Rng
+
 pub struct Session {
   vars : Map[String, @expr.Expr]
   funcs : Map[String, (Array[String], Ast)]
@@ -91,6 +93,7 @@ pub struct Session {
   mut depth : Int32
   mut quote_user : Bool
   mut max_steps : Int32
+  mut rng : Rng
 }
 pub fn Session::apply(Self, @expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise EvalError
 pub fn Session::defined_names(Self) -> Array[String]

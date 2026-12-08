@@ -46,7 +46,15 @@ fn cx_builtin(name : String, a : Array[Expr]) -> Expr? raise EvalError {
         let closed = @expr.free_symbols(v).length() == 0
         match (if closed { @calc.complex_abs(v) } else { None }) {
           Some(m) => m
-          None => @expr.func("abs", [v])
+          None => {
+            let w = @expr.func("abs", [v])
+            // A closed real number of known sign, such as 1 - sqrt(2).
+            match (if closed && w is Fn("abs", _) { @expr.to_double(@expr.evalf(v)) } else { None }) {
+              Some(d) if d > 1.0e-9 => v
+              Some(d) if d < -1.0e-9 => @expr.neg(v)
+              _ => w
+            }
+          }
         }
       })
     }

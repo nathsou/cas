@@ -92,6 +92,8 @@ pub let nan : Expr
 
 pub fn neg(Expr) -> Expr
 
+pub fn neg_display(Expr) -> Expr
+
 pub let neg_infinity : Expr
 
 pub let one : Expr

@@ -80,8 +80,31 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.mouse.click(pt.x, pt.y);
   await p.keyboard.up('Control');
   await p.waitForSelector('body.help-open');
-  const helpExact = await p.$eval('#help-body dt.exact', d => d.textContent);
-  assert(helpExact.startsWith('eigenvals(M: matrix)'), 'Ctrl+click on a builtin opens Help: ' + helpExact);
+  await p.waitForSelector('#help-body .ref-title');
+  const helpTitle = await p.$eval('#help-body .ref-title', d => d.textContent);
+  assert(helpTitle === 'eigenvals', 'Ctrl+click on a builtin opens its reference page: ' + helpTitle);
+  // The page's examples are run and rendered as math, and formulas as MathML.
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-example .ref-out .out math'), null, { timeout: 10000 });
+  const refInfo = await p.evaluate(() => ({
+    examples: document.querySelectorAll('#help-body .ref-example').length,
+    math: document.querySelectorAll('#help-body .ref-text math').length,
+    groups: [...document.querySelectorAll('#help-body .ref-group > summary')].map(s => s.textContent),
+  }));
+  assert(refInfo.examples > 3 && refInfo.math > 0 && refInfo.groups[0] === 'Basic examples', 'reference page: ' + JSON.stringify(refInfo));
+  // See also links to another page; Back returns.
+  await p.click('#help-body .ref-also a');
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-title')?.textContent !== 'eigenvals');
+  const other = await p.$eval('#help-body .ref-title', d => d.textContent);
+  await p.click('#help-body .ref-nav button');
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-title')?.textContent === 'eigenvals');
+  assert(true, 'see also opens ' + other + ', Back returns');
+  // A topic overview.
+  await p.click('#help-body .ref-crumb a');
+  await p.waitForFunction(() => document.querySelector('#help-body .ref-crumb')?.textContent === 'Guide');
+  const topic = await p.$eval('#help-body .ref-title', d => d.textContent);
+  assert(topic === 'Linear algebra', 'topic overview: ' + topic);
+  const refW = await p.$eval('#sidebar-right', s => [s.getBoundingClientRect().width, !!s.querySelector('.help.ref-page'), innerWidth]);
+  assert(refW[0] >= 400, 'a reference page widens its sidebar: ' + refW);
   await p.fill('#help-filter', '');
   await p.click('#help-close');
   assert(!(await p.$('body.help-open')), 'the close button folds the reference');
@@ -147,8 +170,9 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.keyboard.type('integrate(x, x');
   await p.keyboard.press('F1');
   await p.waitForSelector('body.help-open');
-  const exact = await p.$eval('#help-body dt.exact', d => d.textContent);
-  assert(exact.startsWith('integrate(f: expr, x: symbol, a?: expr, b?: expr)'), 'F1 shows integrate: ' + exact);
+  await p.waitForSelector('#help-body .ref-title');
+  const exact = await p.$eval('#help-body .ref-title', d => d.textContent);
+  assert(exact === 'integrate', 'F1 opens the page of integrate: ' + exact);
   await p.fill('#help-filter', 'eigen');
   const found = await p.$$eval('#help-body dt .sig', l => l.map(x => x.textContent));
   assert(found.includes('eigenvals(M: matrix)') && found.includes('neigenvals(M: matrix)'), 'help search: ' + found.join(', '));
@@ -245,6 +269,44 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   const nTabs = await p.$$eval('.tab', t => t.length);
   await p.click('.tab:last-child .tab-close');
   assert(await p.$$eval('.tab', t => t.length) === nTabs - 1, 'a tab closes');
+  // Examples: one opens as a new notebook and runs; its text cells show LaTeX.
+  await p.click('#library-open');
+  const exItems = await p.$$eval('.lib-example', l => l.map(x => x.dataset.id));
+  assert(exItems.length >= 12 && exItems.includes('pi-algorithms'), 'examples in the library: ' + exItems.join(', '));
+  const tabsEx = await p.$$eval('.tab', t => t.length);
+  await p.click('.lib-example[data-id="calculus"]');
+  await p.waitForFunction((n) => document.querySelectorAll('.tab').length === n + 1 && document.querySelectorAll('.cell.code .out').length > 20, tabsEx, { timeout: 30000 });
+  await idle();
+  const ex = await p.evaluate(() => ({
+    title: document.querySelector('#nb-title').value,
+    errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
+    outputs: document.querySelectorAll('.cell.code .out').length,
+    math: document.querySelectorAll('.cell.text .rendered math').length,
+    fracs: document.querySelectorAll('.cell.text .rendered math mfrac').length,
+    raw: [...document.querySelectorAll('.cell.text .rendered code')].map(c => c.textContent).filter(t => t.includes('\\')),
+  }));
+  assert(ex.title === 'Calculus' && ex.errors.length === 0 && ex.outputs > 20, `calculus example ran in "${ex.title}": ${ex.outputs} outputs, errors ${JSON.stringify(ex.errors)}`);
+  assert(ex.math > 10 && ex.fracs > 0 && ex.raw.length === 0, `LaTeX in text cells: ${ex.math} formulas, ${ex.fracs} fractions, unrendered ${JSON.stringify(ex.raw)}`);
+  // Opening it again returns to the same notebook.
+  await p.click('#library-open');
+  await p.click('.lib-example[data-id="calculus"]');
+  assert(await p.$$eval('.tab', t => t.length) === tabsEx + 1 && await p.$eval('#nb-title', t => t.value) === 'Calculus', 'an example opened twice is one notebook');
+  await p.click('.tab.active .tab-close');
+  const p3 = await ctx.newPage();
+  p3.on('pageerror', e => logs.push('pageerror: ' + e.message));
+  await p3.goto(BASE + (KERNEL ? '?kernel=' + KERNEL : '') + '#example=dynamics');
+  await p3.waitForFunction(() => document.querySelectorAll('.out-plot').length > 5, null, { timeout: 60000 });
+  await p3.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle' && ![...document.querySelectorAll('.cell.code')].some(c => ['queued','running'].includes(c.dataset.status)), null, { timeout: 60000 });
+  const dyn = await p3.evaluate(() => ({
+    title: document.querySelector('#nb-title').value,
+    hash: location.hash,
+    errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
+    plots: document.querySelectorAll('.out-plot canvas').length,
+    outputs: document.querySelectorAll('.cell.code .out').length,
+  }));
+  assert(dyn.title === 'Iteration and chaos' && dyn.hash === '' && dyn.errors.length === 0 && dyn.plots > 5, `#example=dynamics link loads and runs: ${JSON.stringify(dyn)}`);
+  await p3.screenshot({ path: path.join(require('node:os').tmpdir(), 'cas-example.png') });
+  await p3.close();
   assert(logs.length === 0, 'no console errors' + (logs.length ? ': ' + logs.join('; ') : ''));
   await b.close();
   server.kill();

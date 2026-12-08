@@ -22,6 +22,9 @@ pub struct Session {
   mut quote_user : Bool
   // Most steps of one loop (tail calls, while): -1 for no limit.
   mut max_steps : Int32
+  // Random numbers: seeded once, and kept by `reset` so that each run of a
+  // notebook draws new values; `seed(n)` makes them reproducible.
+  mut rng : Rng
 }
 
 ///|
@@ -55,6 +58,7 @@ pub fn Session::new() -> Session {
     depth: 0,
     quote_user: false,
     max_steps: default_max_steps,
+    rng: Rng::new(@num.Integer::from_int(20260101)),
   }
 }
 
@@ -802,6 +806,20 @@ fn Session::call_other(
   args : Array[Ast],
   env : Map[String, Expr],
 ) -> Expr raise EvalError {
+  // diff(f(x), x) where x is a parameter with a value: differentiate in x,
+  // then put the value in. A parameter bound to a symbol, as in
+  // v -> diff(f, v), names the variable instead.
+  if args.length() >= 2 && is_calculus_name(name) && args[1] is AIdent(v) {
+    match env.get(v) {
+      Some(val) if !(val is Sym(_)) => {
+        let inner = env.copy()
+        inner.remove(v)
+        let r = self.call_other(name, args, inner)
+        return self.builtin("subs", [r, Rel("=", Sym(v), val)])
+      }
+      _ => ()
+    }
+  }
   // Lazy forms first.
   match self.lazy_builtin(name, args, env) {
     Some(v) => return v

@@ -329,6 +329,40 @@ fn Parser::parse_expr(self : Parser) -> Ast raise LangError {
     }
     _ => ()
   }
+  self.parse_or()
+}
+
+///|
+/// `a or b`, `a and b` and `not a`, below the relations: `x > 0 and x < 1`.
+/// The function forms and(a, b), or(a, b) and not(a) remain.
+fn Parser::parse_or(self : Parser) -> Ast raise LangError {
+  let mut lhs = self.parse_and()
+  while self.peek() == TIdent("or") {
+    self.advance() |> ignore
+    lhs = ACall("or", [lhs, self.parse_and()])
+  }
+  lhs
+}
+
+///|
+fn Parser::parse_and(self : Parser) -> Ast raise LangError {
+  let mut lhs = self.parse_not()
+  while self.peek() == TIdent("and") {
+    self.advance() |> ignore
+    lhs = ACall("and", [lhs, self.parse_not()])
+  }
+  lhs
+}
+
+///|
+fn Parser::parse_not(self : Parser) -> Ast raise LangError {
+  // `not x > 1`; not(…) followed by more is a call, as in not(a) or b.
+  // A bare `not`, as in help(not), is the name.
+  if self.peek() == TIdent("not") &&
+    !(self.peek_at(1) is (TOp("(" | ")" | "," | "]" | ";") | TEof | TNewline)) {
+    self.advance() |> ignore
+    return ACall("not", [self.parse_not()])
+  }
   self.parse_relation()
 }
 
@@ -368,12 +402,20 @@ fn Parser::parse_additive(self : Parser) -> Ast raise LangError {
 
 ///|
 fn Parser::starts_implicit(self : Parser) -> Bool {
+  // `and` and `or` between two operands are operators, not factors.
+  if self.peek() is TIdent("and" | "or") {
+    return false
+  }
   match (self.prev(), self.peek()) {
     (TNum(_) | TOp(")"), TIdent(_) | TOp("(")) => true
+    // `v[k] x`, `v[1] (x + 1)`: an indexed value times what follows.
+    (TOp("]"), TIdent(_) | TOp("(")) => true
     // `z (z - 1)`: a name followed by a spaced parenthesis.
     (TIdent(_), TOp("(")) => true
     // `x y` multiplies two names.
     (TIdent(_), TIdent(_)) => true
+    // `n! (n + 1)`, `(2k)! x`, `3! 2`: a factorial times what follows.
+    (TOp("!"), TIdent(_) | TOp("(") | TNum(_)) => true
     _ => false
   }
 }

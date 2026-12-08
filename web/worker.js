@@ -3,6 +3,8 @@
 import { loadKernel } from './load-kernel.js';
 
 const { K, backend } = await loadKernel(new URL(import.meta.url).searchParams.get('kernel'));
+// A new seed for each session, so random() differs from one to the next.
+K.kernel_eval(`seed(${crypto.getRandomValues(new Uint32Array(2)).join('')})`);
 
 const ops = {
   eval: ({ src }) => {
