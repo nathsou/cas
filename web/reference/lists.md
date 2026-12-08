@@ -793,7 +793,7 @@ The distribution of the number of distinct prime factors below 1000:
 ```
 
 ### See also
-count, unique, groupby
+count, unique, groupby, histogram
 
 ## any
 

@@ -155,6 +155,23 @@ fn Session::random_builtin(
     raise EvalError("\{name} is drawn when called")
   }
   let r = match name {
+    "random" if a.length() >= 1 && a.length() <= 2 && is_distribution(a[0]) => {
+      let d = a[0]
+      let rng = self.rng
+      if a.length() == 2 {
+        let dims = random_dims(name, a[1])
+        let out = random_array(dims[:], () => Str(""))
+        fn fill(e : Expr) -> Expr raise EvalError {
+          match e {
+            List(xs) => List(xs.map(fill))
+            _ => dist_draw(d, rng)
+          }
+        }
+        fill(out)
+      } else {
+        dist_draw(d, rng)
+      }
+    }
     "random" => {
       arity(name, a, 0, 3)
       let (lo, hi) = match a.length() {

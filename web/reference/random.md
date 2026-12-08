@@ -24,10 +24,13 @@ The generator is fast: it is built into the kernel, so `random(0, 1, 10^5)` take
 
 `random(a, b, n)` gives a list of *n* such floats, and `random(a, b, [n1, n2, …])` an array of the given dimensions.
 
+`random(d)` draws a value from the distribution *d*, such as `normal(0, 1)` or `poisson(3)`; `random(d, n)` draws *n* of them.
+
 ### Details
 - The float is $a + (b - a)\,u$, where $u = k/2^{53}$ for a uniformly random integer $0 \le k < 2^{53}$.
 - *a* and *b* can be exact: `random(0, pi)` is a float between 0 and $\pi$.
 - A list of *n* values draws them in order, so `random(0, 1, 3)` gives the same numbers as three calls to `random()` after the same seed.
+- The distributions are those of the statistics functions: `normal` (by the Box–Muller transform), `uniform`, `exponential` (by inversion), `poisson` and `binomial_distribution` (integers). Their parameters must be numbers.
 - At most $10^7$ values can be drawn in one call. Long lists are shown shortened, with a note of how many entries are left out; the value itself is complete.
 
 ### Examples
@@ -45,6 +48,14 @@ An array of dimensions $2 \times 3$:
 > seed(7)
 > random(0, 10, [2, 3])
 [[0.294191041160879, 4.34868865342086, 3.00934804059229], [0.966434476311699, 1.05115041697075, 3.98869231426731]]
+```
+Distributions:
+```
+> seed(7)
+> random(normal(100, 15), 3)
+[96.6370025745609, 110.423671452181, 94.3103660095616]
+> random(poisson(3), 10)
+[3, 1, 4, 3, 0, 1, 3, 2, 2, 2]
 ```
 Exact bounds:
 ```

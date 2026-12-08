@@ -579,6 +579,10 @@ fn Session::builtin(
     Some(v) => return v
     None => ()
   }
+  match self.stats_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
   match name {
     // --- algebra -------------------------------------------------------
     "expand" => {

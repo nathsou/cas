@@ -154,6 +154,35 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
         },
       })
     }
+    Value(Fn("Histogram", [List(bars)])) => {
+      if stmt.silent {
+        return None
+      }
+      let coords : Array[Json] = []
+      for b in bars {
+        guard b is List([l, r, c]) else { continue }
+        let d = fn(e : Expr) { @expr.to_double(@expr.evalf(e)).unwrap_or(0.0) }
+        coords.push(Json::array([num(d(l)), num(d(r)), num(d(c))]))
+      }
+      let d = fn(e : Expr) { @expr.to_double(@expr.evalf(e)).unwrap_or(0.0) }
+      let (lo, hi) = match (bars[0], bars[bars.length() - 1]) {
+        (List([l, _, _]), List([_, r, _])) => (d(l), d(r))
+        _ => (0.0, 1.0)
+      }
+      let pad = (hi - lo) * 0.04
+      Some({
+        "kind": "plot",
+        "line": line,
+        "plot": {
+          "var": str("x"),
+          "x0": num(lo - pad),
+          "x1": num(hi + pad),
+          "series": Json::array([
+            { "label": str("histogram"), "mathml": str(""), "bars": Json::array(coords) },
+          ]),
+        },
+      })
+    }
     Value(Fn("ComplexPlot", [f, Sym(z), re0, re1, im0, im1])) => {
       if stmt.silent {
         return None

@@ -30,6 +30,12 @@ function fmtValue(v) {
 function autoRange(series) {
   const vals = [];
   for (const s of series) {
+    if (s.bars) {
+      let top = 0;
+      for (const [, , h] of s.bars) top = Math.max(top, h);
+      if (top === 0) top = 1;
+      return [-0.03 * top, 1.08 * top];
+    }
     if (s.points) { for (const [, y] of s.points) if (y !== null && isFinite(y)) vals.push(y); }
     else for (const y of s.ys) if (y !== null && isFinite(y)) vals.push(y);
   }
@@ -70,7 +76,7 @@ export class Plot {
       item.innerHTML = `<i style="background:${PALETTE[i % PALETTE.length]}"></i>${s.mathml}`;
       this.legend.appendChild(item);
     });
-    if (data.series.length === 1 && data.series[0].points) this.legend.replaceChildren();
+    if (data.series.length === 1 && (data.series[0].points || data.series[0].bars)) this.legend.replaceChildren();
     const hint = document.createElement('span');
     hint.className = 'plot-hint';
     hint.textContent = 'drag to pan · scroll to zoom · double-click to reset';
@@ -129,7 +135,7 @@ export class Plot {
 
   scheduleResample() {
     clearTimeout(this.timer);
-    if (this.data.series.some((s) => s.points)) return;
+    if (this.data.series.some((s) => s.points || s.bars)) return;
     this.timer = setTimeout(async () => {
       const { x0, x1 } = this.view;
       if (x0 >= this.data.x0 && x1 <= this.data.x1 && (x1 - x0) > 0.6 * (this.data.x1 - this.data.x0)) return;
@@ -192,11 +198,22 @@ export class Plot {
 
     // Curves.
     const d = this.data;
-    const curves = d.series.filter((s) => !s.points);
+    const curves = d.series.filter((s) => !s.points && !s.bars);
     const n = curves.length ? curves[0].ys.length - 1 : 0;
     const span = y1 - y0;
     g.lineWidth = 2; g.lineJoin = 'round';
     d.series.forEach((s, i) => {
+      if (s.bars) {
+        const col = PALETTE[i % PALETTE.length];
+        g.lineWidth = 1;
+        for (const [a, b, h] of s.bars) {
+          const l = X(a), r = X(b), t = Y(h), base = Y(0);
+          g.globalAlpha = 0.45; g.fillStyle = col; g.fillRect(l, t, r - l, base - t);
+          g.globalAlpha = 1; g.strokeStyle = col; g.strokeRect(Math.round(l) + 0.5, Math.round(t) + 0.5, Math.round(r - l), Math.round(base - t));
+        }
+        g.lineWidth = 2;
+        return;
+      }
       if (s.points) {
         g.fillStyle = PALETTE[i % PALETTE.length];
         const r = s.points.length > 400 ? 1.6 : 3;
@@ -224,7 +241,13 @@ export class Plot {
     });
 
     // Hover readout.
-    if (this.hover && n === 0 && d.series.some((s) => s.points)) {
+    const barSeries = d.series.find((s) => s.bars);
+    if (this.hover && barSeries) {
+      const xv = x0 + (this.hover.px / W) * (x1 - x0);
+      const bar = barSeries.bars.find(([a, b]) => xv >= a && xv < b);
+      this.readout.innerHTML = bar ? `[${fmtValue(bar[0])}, ${fmtValue(bar[1])}): ${fmtValue(bar[2])}` : '';
+      this.readout.style.visibility = bar ? 'visible' : 'hidden';
+    } else if (this.hover && n === 0 && d.series.some((s) => s.points)) {
       // Nearest point under the cursor.
       let best = null, bd = 144;
       for (const s of d.series) for (const [px, py] of s.points || []) {
@@ -267,6 +290,16 @@ export function asciiPlot(data, width = 64, height = 18) {
   const zc = Math.round(((0 - data.x0) / (data.x1 - data.x0)) * (width - 1));
   if (zc >= 0 && zc < width) for (const r of rows) r[zc] = r[zc] === '-' ? '+' : '|';
   data.series.forEach((s, i) => {
+    if (s.bars) {
+      for (let c = 0; c < width; c++) {
+        const x = data.x0 + ((data.x1 - data.x0) * c) / (width - 1);
+        const bar = s.bars.find(([a, b]) => x >= a && x < b);
+        if (!bar) continue;
+        const top = Math.round(((y1 - bar[2]) / (y1 - y0)) * (height - 1));
+        for (let r = Math.max(0, top); r < height && r < zr; r++) rows[r][c] = '#';
+      }
+      return;
+    }
     if (s.points) {
       for (const [x, y] of s.points) {
         if (y === null || y < y0 || y > y1) continue;

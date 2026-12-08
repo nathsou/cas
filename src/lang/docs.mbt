@@ -191,7 +191,7 @@ let doc_source : String =
   #|max(x: number | list, ...) | Largest of numbers, or of a list. | max(3, 7, 5) |
   #|min(x: number | list, ...) | Smallest of numbers, or of a list. | min([3, 7, 5]) |
   #|# Random numbers
-  #|random(a?: number, b?: number, n?: integer | list) | A pseudo-random float uniform in [0, 1), or in [a, b); n of them, or an array of the given dimensions. | random(0, 1, 5) |
+  #|random(a?: number, b?: number, n?: integer | list) | A pseudo-random float uniform in [0, 1), or in [a, b); n of them, or an array of the given dimensions. random(d, n) draws from a distribution. | random(0, 1, 5) |
   #|randint(a: integer, b: integer, n?: integer | list) | A pseudo-random integer from a to b inclusive; n of them, or an array of the given dimensions. | randint(1, 6, 10) | random_integer
   #|seed(n: integer) | Restart the random numbers from the seed n, to make them reproducible. | seed(42) | seed_random
   #|shuffle(xs: list) | The elements of xs in a random order. | shuffle(range(10)) |
@@ -255,6 +255,29 @@ let doc_source : String =
   #|symdiff(a: list, b: list) | Elements of exactly one of the two lists. | symdiff([1, 2], [2, 3]) | symmetric_difference
   #|subset(a: list, b: list) | True when every element of a is an element of b. | subset([1, 2], [1, 2, 3]) | issubset
   #|member(x: expr, xs: list) | True when x is an element of xs. | member(2, [1, 2, 3]) | elem
+  #|# Statistics
+  #|mean(xs: list | distribution) | The mean of the values, or of a distribution. | mean([1, 2, 3, 4]) | average
+  #|median(xs: list) | The middle value, or the mean of the two middle ones. | median([3, 1, 4, 1, 5]) |
+  #|mode(xs: list) | The most frequent values, in order of first appearance. | mode([1, 2, 2, 3, 3]) | commonest
+  #|variance(xs: list | distribution) | The sample variance (n - 1 in the denominator), or the variance of a distribution. | variance([1, 2, 3, 4]) | var
+  #|stdev(xs: list | distribution) | The sample standard deviation, or that of a distribution. | stdev([2, 4, 4, 4, 5, 5, 7, 9]) | std, standard_deviation
+  #|quantile(xs: list | distribution, q: number | list) | The q-quantile, interpolating between values. | quantile(range(10), 0.9) |
+  #|quartiles(xs: list) | The quantiles 1/4, 1/2 and 3/4. | quartiles(range(10)) |
+  #|covariance(xs: list, ys: list) | The sample covariance of two lists. | covariance([1, 2, 3], [2, 4, 7]) | cov
+  #|correlation(xs: list, ys: list) | Pearson's correlation coefficient. | correlation([1, 2, 3, 4], [1, 3, 2, 4]) | corr
+  #|geometric_mean(xs: list) | The n-th root of the product. | geometric_mean([1, 2, 4]) |
+  #|harmonic_mean(xs: list) | n over the sum of the reciprocals. | harmonic_mean([1, 2, 4]) |
+  #|standardize(xs: list) | The z-scores (x - mean)/stdev. | standardize([1, 2, 3]) | zscore
+  #|fit(data: list, fs: list | integer, x: symbol) | Least-squares fit by a combination of the functions fs, or a polynomial of the given degree. | fit([[0, 1], [1, 3], [2, 5]], [1, x], x) |
+  #|bin_counts(xs: list, bins?: integer | list) | Counts in bins: automatic, k equal bins, or [a, b, width]. | bin_counts([1, 2, 2, 3, 3, 3]) |
+  #|histogram(xs: list, bins?: integer | list) | Plot of the counts in bins: automatic, k equal bins, or [a, b, width]. | histogram(random(normal(0, 1), 1000)) |
+  #|normal(mu?: expr, sigma?: expr) | The normal distribution with mean mu (0) and standard deviation sigma (1). | pdf(normal(0, 1), x) |
+  #|uniform(a?: expr, b?: expr) | The continuous uniform distribution on [a, b] ([0, 1] by default). | cdf(uniform(0, 4), 1) |
+  #|exponential(lambda: expr) | The exponential distribution with rate lambda. | mean(exponential(3)) |
+  #|poisson(lambda: expr) | The Poisson distribution with mean lambda. | pdf(poisson(2), 3) |
+  #|binomial_distribution(n: integer, p: expr) | The number of successes in n trials of probability p. | pdf(binomial_distribution(10, 1/2), 5) |
+  #|pdf(d: distribution, x: expr) | The probability density, or for a discrete distribution the probability of x. | pdf(normal(0, 1), x) | pmf
+  #|cdf(d: distribution, x: expr) | The probability of a value at most x. | cdf(poisson(2), 3) |
   #|# Plots
   #|plot(f: expr | list, x: symbol, a?: number, b?: number) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
   #|listplot(points: list) | Plot a list of values, or of [x, y] pairs. | listplot(primes(100)) | scatter
@@ -455,6 +478,8 @@ let variable_like : Array[String] = [
   "size", "string", "text", "float", "int", "quad", "tr", "len", "lim", "integral",
   "derivative", "D", "N", "project", "analytic", "cis", "numeric", "table", "filter",
   "chinese", "eye", "root", "count", "counts", "position", "elem", "member",
+  "mean", "average", "median", "mode", "var", "std", "cov", "corr", "fit", "normal",
+  "uniform",
 ]
 
 ///|
