@@ -275,6 +275,18 @@ const cases = [
   ["[union([3, 1], [2, 1]), intersection([1, 2, 3], [2, 3, 4]), complement(range(5), [2, 4]), symdiff([1, 2], [2, 3])]", "[[1, 2, 3], [2, 3], [1, 3, 5], [1, 3]]"],
   ["[subset([1, 2], [2, 1, 3]), member(4, [1, 2])]", "[true, false]"],
   ["count(n, acc) = if(n == 0, acc, count(n - 1, acc + 1))\ncount(10, 0)", "10"],
+  // Combinatorics.
+  ["permutations([a, b, c])", "[[a, b, c], [a, c, b], [b, a, c], [b, c, a], [c, a, b], [c, b, a]]"],
+  ["length(permutations(range(5), 3))", "60"],
+  ["combinations(range(4), 2)", "[[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]]"],
+  ["subsets([a, b])", "[[], [a], [b], [a, b]]"],
+  ["[length(tuples([0, 1], 4)), tuples([[a], [1, 2]]), cartesian([a], [1, 2])]", "[16, [[a, 1], [a, 2]], [[a, 1], [a, 2]]]"],
+  ["[stirling1(5, 2), stirling2(10, 3), bell(10), catalan(10)]", "[-50, 9330, 115975, 16796]"],
+  ["partitions(1000)", "24061467864032622473692149727991"],
+  ["integer_partitions(6, 2)", "[[6], [5, 1], [4, 2], [3, 3]]"],
+  ["[multinomial(1, 4, 4, 2), subfactorial(10), factorial2(9), factorial2(10)]", "[34650, 1334961, 945, 3840]"],
+  ["[pochhammer(x, 3), falling_factorial(10, 3)]", "[x*(x + 1)*(x + 2), 720]"],
+  ["[harmonic(10), harmonic(4, 2), harmonic(n)]", "[7381/2520, 205/144, harmonic(n)]"],
   // An index into an unknown list prints as an index.
   ["p -> p[1] + p[2]", "p -> p[1] + p[2]"],
 ];
@@ -304,6 +316,9 @@ const errors = [
   ['random(0, 1, -1)', /non-negative integer/],
   ['range(5)[2..9]', /out of range/],
   ['take(x, 2)', /expects a list/],
+  ['permutations(range(10))', /at most 200000/],
+  ['stirling2(-1, 2)', /negative/],
+  ['catalan(1.5)', /not an integer/],
   ['partition(range(5), 0)', /positive/],
   ['all(t -> t, [x])', /neither true nor false/],
   ['seed(1.5)', /seed expects an integer/],

@@ -142,6 +142,7 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Random numbers | `random` `randint` `seed` `shuffle` (xoshiro128**, seeded per session) |
 | Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `sortby` `flatten` `join` `total` `max` `min` `take` `drop` `xs[a..b]` `zip` `count` `position` `unique` `tally` `any` `all` `append` `prepend` `partition` `argmax` `argmin` `differences` `accumulate` `rotate` `groupby` |
 | Sets | `union` `intersection` `complement` `symdiff` `subset` `member` |
+| Combinatorics | `permutations` `combinations` `subsets` `tuples` `cartesian` `stirling1` `stirling2` `bell` `catalan` `partitions` `integer_partitions` `multinomial` `subfactorial` `factorial2` `pochhammer` `falling_factorial` `harmonic` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
 | Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |
 | Other | `latex` `text` `clear` `help` |

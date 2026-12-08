@@ -223,6 +223,24 @@ let doc_source : String =
   #|accumulate(xs: list) | Running sums. | accumulate(range(5)) | cumsum
   #|rotate(xs: list, k?: integer) | Rotate the elements k places to the left (1 by default). | rotate(range(5), 2) |
   #|groupby(xs: list, f: function) | Group the elements by the value of f: [[key, elements], …]. | groupby(range(10), t -> mod(t, 3)) | gather
+  #|# Combinatorics
+  #|permutations(xs: list, k?: integer) | All orderings of the elements of xs; with k, of k of them. | permutations([a, b, c]) |
+  #|combinations(xs: list, k: integer) | All choices of k elements of xs, keeping their order. | combinations(range(5), 3) |
+  #|subsets(xs: list) | All subsets of xs, by size: the power set. | subsets([a, b, c]) | powerset
+  #|tuples(xs: list, k?: integer) | All k-tuples of elements of xs; tuples([l1, l2, …]) takes one element from each list. | tuples([0, 1], 3) |
+  #|cartesian(a: list, b: list, ...) | Cartesian product: all lists [x, y, …] with x from a, y from b, … | cartesian([a, b], [1, 2]) |
+  #|stirling1(n: integer, k: integer) | Signed Stirling number of the first kind s(n, k); |s(n, k)| counts permutations of n with k cycles. | stirling1(5, 2) |
+  #|stirling2(n: integer, k: integer) | Stirling number of the second kind S(n, k): partitions of n elements into k blocks. | stirling2(10, 3) |
+  #|bell(n: integer) | Bell number: partitions of a set of n elements. | bell(10) |
+  #|catalan(n: integer) | Catalan number C(n) = binomial(2n, n)/(n + 1). | catalan(10) |
+  #|partitions(n: integer) | Number of partitions p(n) of the integer n. | partitions(100) |
+  #|integer_partitions(n: integer, k?: integer) | The partitions of n as lists of parts, largest first; with k, into at most k parts. | integer_partitions(5) |
+  #|multinomial(k1: integer, ...) | Multinomial coefficient (k1 + k2 + …)!/(k1! k2! …). | multinomial(2, 3, 4) |
+  #|subfactorial(n: integer) | Number of derangements !n: permutations of n with no fixed point. | subfactorial(10) | derangements
+  #|factorial2(n: integer) | Double factorial n!! = n (n - 2) (n - 4) … | factorial2(9) | doublefactorial
+  #|pochhammer(x: expr, n: integer) | Rising factorial x (x + 1) … (x + n - 1). | pochhammer(x, 3) | rising_factorial
+  #|falling_factorial(x: expr, n: integer) | Falling factorial x (x - 1) … (x - n + 1). | falling_factorial(10, 3) |
+  #|harmonic(n: integer, r?: integer) | Harmonic number H(n) = 1 + 1/2 + … + 1/n; with r, the sum of 1/k^r. | harmonic(10) |
   #|# Sets
   #|union(a: list, ...) | Elements of any of the lists, sorted, each once. | union([3, 1], [2, 1]) |
   #|intersection(a: list, b: list, ...) | Elements of every list, sorted. | intersection([1, 2, 3], [2, 3, 4]) | intersect

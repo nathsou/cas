@@ -571,6 +571,10 @@ fn Session::builtin(
     Some(v) => return v
     None => ()
   }
+  match self.comb_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
   match name {
     // --- algebra -------------------------------------------------------
     "expand" => {
