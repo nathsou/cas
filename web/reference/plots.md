@@ -76,8 +76,11 @@ listplot, cplot
 
 `listplot([[x1, y1], [x2, y2], …])` plots points with the given coordinates.
 
+`listplot([z1, z2, …])` plots complex numbers as points of the plane, $z$ at $(\operatorname{Re} z, \operatorname{Im} z)$.
+
 ### Details
-- Values must be real numbers; exact values are evaluated numerically.
+- Values must be real numbers, except in a list of complex numbers; exact values are evaluated numerically.
+- A list with at least one non-real number is drawn as points of the complex plane (real numbers in it lie on the horizontal axis), with the same scale on both axes so that circles stay round.
 - `scatter` is an alias.
 
 ### Examples
@@ -97,6 +100,11 @@ Exact values:
 > listplot(seq(sqrt(k), k, 1, 20))
 (plot of points)
 ```
+Complex numbers, here the 12th roots of unity:
+```
+> listplot([exp(2pi I k/12) for k in 1..12])
+(plot of points)
+```
 #### Applications
 Euler's totient function:
 ```
@@ -106,6 +114,11 @@ Euler's totient function:
 The iterates of the logistic map $x \mapsto 3.9x(1 - x)$, a chaotic sequence:
 ```
 > listplot(nestlist(t -> 3.9 t (1 - t), 0.2, 100))
+(plot of points)
+```
+The powers of a complex number of modulus less than 1 spiral into 0:
+```
+> listplot([(0.95 exp(0.3I))^k for k in 0..80])
 (plot of points)
 ```
 

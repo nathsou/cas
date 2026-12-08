@@ -249,11 +249,31 @@ fn nt_builtin(name : String, a : Array[Expr]) -> Expr? raise EvalError {
     "listplot" | "scatter" => {
       arity(name, a, 1, 1)
       guard a[0] is List(items) && items.length() > 0 else {
-        raise EvalError("listplot expects a non-empty list of values or [x, y] pairs")
+        raise EvalError("listplot expects a non-empty list of values, [x, y] pairs or complex numbers")
       }
+      // A list with a non-real number in it is a list of points of the
+      // complex plane: z is drawn at (re z, im z).
+      fn non_real(v : Expr) -> Bool {
+        match v {
+          List(_) => false
+          _ =>
+            @expr.free_symbols(v).length() == 0 &&
+            (match @expr.complex_value(v) {
+              Some(z) => z.im != 0.0
+              None => false
+            })
+        }
+      }
+
+      let plane = items.iter().any(non_real)
       let pts : Array[Expr] = items.mapi((i, v : Expr) => {
         match v {
           List([x, y]) => Expr::List([x, y])
+          z if plane =>
+            match @expr.complex_value(z) {
+              Some(c) => Expr::List([Float(c.re), Float(c.im)])
+              None => Expr::List([z, Expr::int(0)])
+            }
           y => Expr::List([Expr::int(i + 1), y])
         }
       })
@@ -264,7 +284,11 @@ fn nt_builtin(name : String, a : Array[Expr]) -> Expr? raise EvalError {
           raise EvalError("listplot: every point must be numeric")
         }
       }
-      Fn("ListPlot", [List(pts)])
+      if plane {
+        Fn("ListPlot", [List(pts), Bool(true)])
+      } else {
+        Fn("ListPlot", [List(pts)])
+      }
     }
     _ => return None
   }

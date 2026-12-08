@@ -281,6 +281,18 @@ pub fn pow(b : Expr, e : Expr) -> Expr {
       } else {
         Pow(b, e)
       }
+    // A float complex base to a large integer power, (1.0 + 0.002*I)^1000000:
+    // smaller powers are multiplied out exactly elsewhere.
+    (Add(_), Num(q)) if q.is_integer() &&
+      q.num().bit_length() > 12 &&
+      inexact_complex_value(b) is Some(z) => {
+      let v = cpow(z, cx(q.to_double(), 0.0))
+      if v.is_nan() || v.re.is_inf() || v.im.is_inf() {
+        Pow(b, e)
+      } else {
+        cpx_to_expr(v)
+      }
+    }
     (Const("I"), Num(q)) if q.is_integer() =>
       match q.num().fmod(@num.Integer::from_int(4)).to_int() {
         Some(0) => one

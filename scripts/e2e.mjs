@@ -126,6 +126,8 @@ const cases = [
   ["abs(3 + 4I)", "5"],
   ["arg(-1 + I)", "3*pi/4"],
   ["conjugate(2 - 3I)", "2 + 3*I"],
+  ["exp(0.3 + 0.4I)", "1.2433022950695 + 0.525659779196979*I"],
+  ["[sin(1.0 I), log(-1.0 + 0.0I), floor(0.5 + 0.5I)]", "[1.1752011936438*I, 3.14159265358979*I, floor(0.5 + 0.5*I)]"],
   ["polar(1 + I)", "[sqrt(2), pi/4]"],
   ["expand_complex(exp(x + I y))", "cos(y)*exp(x) + I*exp(x)*sin(y)"],
   ["residue(1/(z^2 + 1), z, I)", "-I/2"],

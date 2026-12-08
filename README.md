@@ -88,7 +88,7 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 
 ### Examples
 
-**All notebooks** (and the ⌘K palette) has twelve example notebooks, each of which opens as a notebook of its own and runs: a short tour, then introductions to calculus, linear algebra, complex analysis, finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). Opening an example again returns to the notebook it made. A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/).
+**All notebooks** (and the ⌘K palette) has thirteen example notebooks, each of which opens as a notebook of its own and runs: a short tour, then introductions to calculus, linear algebra, complex analysis (a tour of the tools, and a second notebook that builds the subject from scratch, starting from pairs of real numbers), finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). Opening an example again returns to the notebook it made. A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/).
 
 ## The language
 

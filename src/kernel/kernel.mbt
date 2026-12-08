@@ -121,7 +121,10 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
         Some({ "kind": "plot", "line": line, "plot": p })
       }
     }
-    Value(Fn("ListPlot", [List(pts)])) => {
+    Value(Fn("ListPlot", [List(pts), .. rest])) => {
+      // A second argument marks points of the complex plane, drawn with
+      // equal scales on both axes.
+      let plane = rest is [Bool(true)]
       if stmt.silent {
         return None
       }
@@ -148,6 +151,7 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
           "var": str("x"),
           "x0": num(lo - pad),
           "x1": num(hi + pad),
+          "equal": Json::boolean(plane),
           "series": Json::array([
             { "label": str("points"), "mathml": str(""), "points": Json::array(coords) },
           ]),

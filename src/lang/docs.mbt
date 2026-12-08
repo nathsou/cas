@@ -304,7 +304,7 @@ let doc_source : String =
   #|bernoulli(n: integer) | Bernoulli number B_n, with B_1 = -1/2. | bernoulli(10) |
   #|# Plots
   #|plot(f: expr | list, x: symbol, a?: number, b?: number) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
-  #|listplot(points: list) | Plot a list of values, or of [x, y] pairs. | listplot(primes(100)) | scatter
+  #|listplot(points: list) | Plot a list of values, of [x, y] pairs, or of complex numbers as points of the plane. | listplot(primes(100)) | scatter
   #|cplot(f: expr, z: symbol, re0?: number, re1?: number, im0?: number, im1?: number) | Domain colouring: hue is the argument, brightness the modulus. | cplot(sin(z), z) | domain_plot, complexplot
   #|# Output and control
   #|latex(e: expr) | LaTeX source of an expression. | latex(x^2/2) | tex

@@ -194,6 +194,36 @@ fn is_float_arg(args : Array[Expr]) -> Bool {
 }
 
 ///|
+/// The value of an inexact complex number such as 0.3 + 0.4*I: a sum or
+/// product of numbers and I with at least one float and a nonzero imaginary
+/// part. Functions of it evaluate in floating point, as they do for floats.
+fn inexact_complex_value(x : Expr) -> Cpx? {
+  fn numeric(e : Expr) -> Bool {
+    match e {
+      Num(_) | Float(_) | Const("I") => true
+      Add(ts) | Mul(ts) => ts.iter().all(numeric)
+      _ => false
+    }
+  }
+
+  fn has_float(e : Expr) -> Bool {
+    match e {
+      Float(_) => true
+      Add(ts) | Mul(ts) => ts.iter().any(has_float)
+      _ => false
+    }
+  }
+
+  if !(x is (Add(_) | Mul(_))) || !numeric(x) || !has_float(x) {
+    return None
+  }
+  match complex_value(x) {
+    Some(z) if z.im != 0.0 => Some(z)
+    _ => None
+  }
+}
+
+///|
 fn float_of(e : Expr) -> Double {
   match e {
     Float(f) => f
@@ -223,6 +253,15 @@ pub fn func(name : String, args : Array[Expr]) -> Expr {
         Some(v) => return v
         None => ()
       }
+    }
+    match inexact_complex_value(x) {
+      Some(z) => {
+        let v = cfun(name, z)
+        if !(v.is_nan() || v.re.is_inf() || v.im.is_inf()) {
+          return cpx_to_expr(v)
+        }
+      }
+      None => ()
     }
     if x.is_negative_term() && !x.is_infinite() {
       if odd_functions.contains(name) {

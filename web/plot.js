@@ -50,12 +50,28 @@ function autoRange(series) {
   return [lo - pad, hi + pad];
 }
 
+/** The y-range of points of the complex plane: all of them, nothing ignored. */
+function planeRange(series) {
+  let lo = Infinity, hi = -Infinity;
+  for (const s of series) for (const [, y] of s.points || []) if (y !== null && isFinite(y)) { lo = Math.min(lo, y); hi = Math.max(hi, y); }
+  if (!(hi >= lo)) return [-1, 1];
+  const pad = hi > lo ? (hi - lo) * 0.04 : 1;
+  return [lo - pad, hi + pad];
+}
+
+/** Widens a view so that one unit has the same length on both axes. */
+function equalize(v, W, H) {
+  const s = Math.max((v.x1 - v.x0) / W, (v.y1 - v.y0) / H);
+  const cx = (v.x0 + v.x1) / 2, cy = (v.y0 + v.y1) / 2;
+  return { x0: cx - (s * W) / 2, x1: cx + (s * W) / 2, y0: cy - (s * H) / 2, y1: cy + (s * H) / 2 };
+}
+
 export class Plot {
   constructor(container, data, resample) {
     this.data = data;
     this.resample = resample;
     this.home = { x0: data.x0, x1: data.x1 };
-    const [y0, y1] = autoRange(data.series);
+    const [y0, y1] = data.equal ? planeRange(data.series) : autoRange(data.series);
     this.view = { x0: data.x0, x1: data.x1, y0, y1 };
     this.homeY = [y0, y1];
     this.hover = null;
@@ -164,6 +180,8 @@ export class Plot {
     const grid = css.getPropertyValue('--grid').trim() || '#e5e5e5';
     const muted = css.getPropertyValue('--muted').trim() || '#888';
     g.clearRect(0, 0, W, H);
+    // Points of the complex plane keep their shapes: circles stay round.
+    if (this.data.equal) this.view = equalize(this.view, W, H);
     const { x0, x1, y0, y1 } = this.view;
     const X = (x) => ((x - x0) / (x1 - x0)) * W;
     const Y = (y) => H - ((y - y0) / (y1 - y0)) * H;
