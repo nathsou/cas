@@ -183,7 +183,7 @@ const cases = [
   ["step(x, n, acc) = if(n == 0, acc, step(x, n - 1, acc + sin(x n)))\nstep(0.1, 100, 0.0)", "18.1033765843699"],
   ["f(x) = x^2\ng(x) = f(x) + 1\nf(x) = x^3\ng(2)", "9"],
   ["f(x) = [x, x^2][2] + 3!\nf(4)", "22"],
-  ["f(x) = if(x > 0, 1)\nf(-1)", ""],
+  ["if(-1 > 0, 1)", "(none)"],
   ["f(y) = sum(y^k, k, 0, 3)\nf(2)", "15"],
   // rounding to exact integers
   ["seq(floor(x^x), x, 4.81, 4.85, 0.01)", "[1910, 1960, 2011, 2063, 2117]"],
@@ -218,6 +218,14 @@ const cases = [
   ["v = [1, 2]\nv[2] x", "2*x"],
   ["length(poles(1/(z^3 - z - 1), z))", "3"],
   ["contour_integral(1/(z^3 - z - 1), z, 0, 1)", "-1.47332380278347*I"],
+  // Random numbers: reproducible after seed, and in range.
+  ["seed(1)\nrandom()", "0.782634883023767"],
+  ["seed(1)\na = random(0, 1, 3)\nseed(1)\nif(a == [random(), random(), random()], 1, 0)", "1"],
+  ["x = random(2, 3, 1000);\n[min(x) >= 2, max(x) < 3]", "[true, true]"],
+  ["length(randint(1, 6, [3, 4])[2])", "4"],
+  ["if(sort(shuffle(range(20))) == range(20), 1, 0)", "1"],
+  ["d = randint(1, 6, 6000);\nmin(map(k -> length(select(r -> r == k, d)), range(6))) > 900", "true"],
+  ["length(random(0, 1, 10^5))", "100000"],
 ];
 
 const errors = [
@@ -241,9 +249,21 @@ const errors = [
   ['root(8, 0)', /0-th root is undefined/],
   ['N(pi, 50)', /IEEE doubles/],
   ['nintegrate(a x, x, 0, 1)', /depends on a besides x/],
+  ['randint(5, 1)', /range 5..1 is empty/],
+  ['random(0, 1, -1)', /non-negative integer/],
+  ['seed(1.5)', /seed expects an integer/],
 ];
 
 let failed = 0;
+// Long lists are shown shortened; the value stays whole.
+{
+  K.kernel_reset();
+  const out = JSON.parse(K.kernel_eval('x = range(10^4)\nlength(x)')).outputs;
+  if (!/⋯ 9910 more ⋯/.test(out[0].text) || out[0].mathml.length > 20000 || out[1].text !== '10000') {
+    failed++;
+    console.log('FAIL long lists are not shortened in outputs');
+  }
+}
 const t0 = performance.now();
 for (const [src, want] of cases) {
   K.kernel_reset();

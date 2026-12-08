@@ -121,7 +121,6 @@ latex
 > if(3 > 2, "yes", "no")
 yes
 > if(2 > 3, 1)
-
 ```
 #### Scope
 Equations are decided by simplification:

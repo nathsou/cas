@@ -31,7 +31,45 @@ fn num(d : Double) -> Json {
 }
 
 ///|
+/// The number of entries of a value, counting into nested lists.
+fn leaves(e : Expr) -> Int {
+  match e {
+    List(xs) => {
+      let mut n = 0
+      for x in xs {
+        n = n + leaves(x)
+        if n > 1000000 {
+          break
+        }
+      }
+      n
+    }
+    Rel(_, a, b) => leaves(a) + leaves(b)
+    _ => 1
+  }
+}
+
+///|
+/// A long list as shown: its first and last entries around a note of how
+/// many are left out. The value itself is kept whole; only its display is
+/// shortened, so that a cell holding 10^5 numbers does not produce
+/// megabytes of MathML.
+fn shorten(e : Expr) -> Expr {
+  match e {
+    List(xs) if xs.length() > 100 => {
+      let head = xs[:80].to_owned().map(shorten)
+      let tail = xs[xs.length() - 10:].to_owned().map(shorten)
+      List([..head, Str("⋯ \{xs.length() - 90} more ⋯"), ..tail])
+    }
+    List(xs) => List(xs.map(shorten))
+    Rel(op, a, b) => Rel(op, shorten(a), shorten(b))
+    _ => e
+  }
+}
+
+///|
 fn render(e : Expr) -> Map[String, Json] {
+  let e = if leaves(e) > 2000 { shorten(e) } else { e }
   {
     "text": str(@expr.to_text(e)),
     "latex": str(@expr.to_latex(e)),
@@ -128,6 +166,8 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
       Some({ "kind": "cplot", "line": line, "cplot": cplot_json(f, z, a, b, c, e, w, h) })
     }
     _ if stmt.silent => None
+    // Nothing to show: seed(n), or if(false, x) without an else.
+    Value(Str("")) => None
     Value(Str(s)) => Some({ "kind": "string", "line": line, "text": str(s) })
     Value(Fn("Cleared", names)) =>
       Some({

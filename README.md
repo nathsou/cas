@@ -109,6 +109,7 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Number theory | `factorint` `isprime` `nextprime` `prevprime` `primes` `primepi` `prime` `primefactors` `totient` `carmichael` `divisors` `sigma` `numdivisors` `mobius` `jacobi` `legendre` `mod` `powmod` `modinv` `gcdex` `crt` `order` `primitive_root` `discrete_log` `sqrtmod` `fibonacci` `lucas` `primorial` `digits` `isqrt` `iroot` `issquare` `binomial` `n!` |
 | Complex analysis | `re` `im` `conjugate` `abs` `arg` `expand_complex` `polar` `from_polar` `residue` `residues` `poles` `contour_integral` `laurent` `is_analytic` `cauchy_riemann` `harmonic_conjugate` |
 | Numbers | `N` `floor` `ceil` `round` `trunc` (exact integers, also from floats) |
+| Random numbers | `random` `randint` `seed` `shuffle` (xoshiro128**, seeded per session) |
 | Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
 | Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |

@@ -22,6 +22,9 @@ pub struct Session {
   mut quote_user : Bool
   // Most steps of one loop (tail calls, while): -1 for no limit.
   mut max_steps : Int32
+  // Random numbers: seeded once, and kept by `reset` so that each run of a
+  // notebook draws new values; `seed(n)` makes them reproducible.
+  mut rng : Rng
 }
 
 ///|
@@ -55,6 +58,7 @@ pub fn Session::new() -> Session {
     depth: 0,
     quote_user: false,
     max_steps: default_max_steps,
+    rng: Rng::new(@num.Integer::from_int(20260101)),
   }
 }
 

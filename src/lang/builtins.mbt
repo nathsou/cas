@@ -454,6 +454,82 @@ fn solutions_list(xs : Array[Expr]) -> Expr {
 }
 
 ///|
+/// `mod(x, m)` of two values that are not lists.
+fn mod_of(x : Expr, m : Expr) -> Expr {
+  match (integer_of(x), integer_of(m)) {
+    (Some(i), Some(n)) if !n.is_zero() => Expr::integer(i.fmod(n))
+    _ if x is Num(p) && m is Num(q) && !q.is_zero() =>
+      // Exact for fractions: x - m floor(x/m).
+      Num(p - q * @num.Rational::from_integer((p / q).floor()))
+    _ =>
+      match (@expr.to_double(@expr.evalf(x)), @expr.to_double(@expr.evalf(m))) {
+        (Some(p), Some(q)) if q != 0.0 => Float(p - q * (p / q).floor())
+        _ => Fn("mod", [x, m])
+      }
+  }
+}
+
+///|
+/// The common builtins applied to plain numbers, ahead of the long dispatch
+/// of `Session::builtin`: loops such as `nest(x -> mod(a x + c, m), …)` call
+/// them millions of times. Each case gives what the general one would.
+fn fast_builtin(name : String, a : Array[Expr]) -> Expr? {
+  match a {
+    [(Num(_) | Float(_)) as v] =>
+      match name {
+        "sqrt"
+        | "exp"
+        | "sin"
+        | "cos"
+        | "tan"
+        | "cot"
+        | "sec"
+        | "csc"
+        | "asin"
+        | "acos"
+        | "atan"
+        | "sinh"
+        | "cosh"
+        | "tanh"
+        | "asinh"
+        | "acosh"
+        | "atanh"
+        | "log"
+        | "floor"
+        | "ceil"
+        | "round"
+        | "trunc"
+        | "sign"
+        | "gamma"
+        | "erf" => Some(@expr.func(name, [v]))
+        "N" | "evalf" | "float" | "numeric" => Some(@expr.evalf(v))
+        "abs" =>
+          match v {
+            Num(r) => Some(Num(r.abs()))
+            _ => None
+          }
+        _ => None
+      }
+    [(Num(_) | Float(_)) as x, (Num(_) | Float(_)) as m] =>
+      match name {
+        "mod" => Some(mod_of(x, m))
+        "max" =>
+          match (@expr.to_double(@expr.evalf(x)), @expr.to_double(@expr.evalf(m))) {
+            (Some(p), Some(q)) => Some(if q > p { m } else { x })
+            _ => None
+          }
+        "min" =>
+          match (@expr.to_double(@expr.evalf(x)), @expr.to_double(@expr.evalf(m))) {
+            (Some(p), Some(q)) => Some(if q < p { m } else { x })
+            _ => None
+          }
+        _ => None
+      }
+    _ => None
+  }
+}
+
+///|
 fn Session::builtin(
   self : Session,
   name : String,
@@ -479,7 +555,15 @@ fn Session::builtin(
       return Float(r)
     }
   }
+  match fast_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
   match self.la_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
+  match self.random_builtin(name, a) {
     Some(v) => return v
     None => ()
   }
@@ -913,21 +997,7 @@ fn Session::builtin(
         (x, List(ms)) => return List(ms.map(m => self.builtin("mod", [x, m])))
         _ => ()
       }
-      match (integer_of(a[0]), integer_of(a[1])) {
-        (Some(x), Some(m)) if !m.is_zero() => Expr::integer(x.fmod(m))
-        _ if a[0] is Num(x) && a[1] is Num(m) && !m.is_zero() =>
-          // Exact for fractions: x - m floor(x/m).
-          Num(x - m * @num.Rational::from_integer((x / m).floor()))
-        _ =>
-          match
-            (
-              @expr.to_double(@expr.evalf(a[0])),
-              @expr.to_double(@expr.evalf(a[1])),
-            ) {
-            (Some(x), Some(m)) if m != 0.0 => Float(x - m * (x / m).floor())
-            _ => Fn("mod", a)
-          }
-      }
+      mod_of(a[0], a[1])
     }
     "powmod" => {
       arity(name, a, 3, 3)

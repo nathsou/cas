@@ -183,6 +183,11 @@ let doc_source : String =
   #|N(e: expr) | Floating-point value (IEEE double). | N(pi) | evalf, float, numeric
   #|max(x: number | list, ...) | Largest of numbers, or of a list. | max(3, 7, 5) |
   #|min(x: number | list, ...) | Smallest of numbers, or of a list. | min([3, 7, 5]) |
+  #|# Random numbers
+  #|random(a?: number, b?: number, n?: integer | list) | A pseudo-random float uniform in [0, 1), or in [a, b); n of them, or an array of the given dimensions. | random(0, 1, 5) |
+  #|randint(a: integer, b: integer, n?: integer | list) | A pseudo-random integer from a to b inclusive; n of them, or an array of the given dimensions. | randint(1, 6, 10) | random_integer
+  #|seed(n: integer) | Restart the random numbers from the seed n, to make them reproducible. | seed(42) | seed_random
+  #|shuffle(xs: list) | The elements of xs in a random order. | shuffle(range(10)) |
   #|# Lists
   #|seq(e: expr, k: symbol, a: number, b: number, step?: number) | List of e for k from a to b. | seq(k^2, k, 1, 10) | table
   #|range(a: number, b?: number, step?: number) | Integers from 1 to a, or from a to b. | range(1, 10, 2) |

@@ -27,7 +27,7 @@
 
 export const TOPICS = [
   'algebra', 'polynomials', 'calculus', 'equations', 'linear-algebra', 'decompositions',
-  'number-theory', 'complex-analysis', 'elementary-functions', 'numbers', 'lists', 'plots',
+  'number-theory', 'complex-analysis', 'elementary-functions', 'numbers', 'random', 'lists', 'plots',
   'programming', 'constants',
 ];
 

@@ -11,6 +11,8 @@ import { TOPICS, parseTopic, section, usage, seeAlso } from '../web/reference.js
 // The WebAssembly kernel where Node supports it; CAS_KERNEL=js forces the
 // JavaScript one.
 const { K } = await loadKernel(process.env.CAS_KERNEL);
+// A new seed for each session, so random() differs from one to the next.
+K.kernel_eval(`seed(${crypto.getRandomValues(new Uint32Array(2)).join('')})`);
 const tty = process.stdout.isTTY;
 const c = (code, s) => (tty ? `\x1b[${code}m${s}\x1b[0m` : s);
 let showLatex = false;
