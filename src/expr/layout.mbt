@@ -187,6 +187,8 @@ fn lay(e : Expr, ctx : Int32) -> Box {
       pbox(Row([head, Op("↦"), lay(body, 0)]), ctx > 0)
     }
     // p[1] shown as a subscript, p₁.
+    Fn("index", [a, Fn("span", [lo, hi])]) =>
+      SubSup(lay(a, prec_atom), Some(Row([lay(lo, 0), Op(".."), lay(hi, 0)])), None)
     Fn("index", [a, i]) => SubSup(lay(a, prec_atom), Some(lay(i, 0)), None)
     Fn(name, args) => {
       let items : Array[Box] = []

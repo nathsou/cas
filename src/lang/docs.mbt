@@ -204,6 +204,32 @@ let doc_source : String =
   #|flatten(xs: list) | Remove nesting. | flatten([[1, 2], [3, [4]]]) |
   #|join(a: list, b: list, ...) | Concatenate lists. | join([1, 2], [3]) | concat
   #|total(xs: list) | Sum of the elements. | total([1, 2, 3]) |
+  #|take(xs: list, n: integer) | The first n elements; the last -n when n is negative. Also xs[a..b] for a slice. | take(range(10), 3) |
+  #|drop(xs: list, n: integer) | All but the first n elements; all but the last -n when n is negative. | drop(range(10), 3) |
+  #|zip(a: list, b: list, ...) | Lists of corresponding elements [[a1, b1], [a2, b2], …], as long as the shortest list. | zip([1, 2, 3], [x, y, z]) |
+  #|count(xs: list, x: expr | function) | Number of elements equal to x, or for which the function x is true. | count(range(100), isprime) |
+  #|position(xs: list, x: expr | function) | Positions of the elements equal to x, or for which the function x is true. | position([a, b, a], a) | positions
+  #|unique(xs: list) | The elements without repetitions, in the order they first appear. | unique([3, 1, 3, 2, 1]) | deduplicate
+  #|tally(xs: list) | Each distinct element with the number of times it occurs. | tally([a, b, a, c, a]) | counts
+  #|any(f?: function, xs: list) | True when f is true for some element; any(xs) when some element is true. | any(isprime, [4, 6, 7]) |
+  #|all(f?: function, xs: list) | True when f is true for every element; all(xs) when every element is true. | all(t -> t > 0, [1, 2, 3]) |
+  #|append(xs: list, x: expr) | xs with x added at the end. | append([1, 2], 3) |
+  #|prepend(xs: list, x: expr) | xs with x added at the start. | prepend([1, 2], 0) |
+  #|partition(xs: list, n: integer, step?: integer) | Consecutive pieces of n elements; with a step, overlapping windows. | partition(range(7), 3) | chunks
+  #|sortby(xs: list, f: function) | The elements sorted by the values of f. | sortby([-3, 1, -2], abs) | sort_by
+  #|argmax(xs: list) | Position of the largest element. | argmax([3, 9, 2]) |
+  #|argmin(xs: list) | Position of the smallest element. | argmin([3, 9, 2]) |
+  #|differences(xs: list) | Differences of consecutive elements. | differences([1, 4, 9, 16]) | diffs
+  #|accumulate(xs: list) | Running sums. | accumulate(range(5)) | cumsum
+  #|rotate(xs: list, k?: integer) | Rotate the elements k places to the left (1 by default). | rotate(range(5), 2) |
+  #|groupby(xs: list, f: function) | Group the elements by the value of f: [[key, elements], …]. | groupby(range(10), t -> mod(t, 3)) | gather
+  #|# Sets
+  #|union(a: list, ...) | Elements of any of the lists, sorted, each once. | union([3, 1], [2, 1]) |
+  #|intersection(a: list, b: list, ...) | Elements of every list, sorted. | intersection([1, 2, 3], [2, 3, 4]) | intersect
+  #|complement(a: list, b: list, ...) | Elements of a that are in none of the other lists. | complement(range(10), primes(10)) | setdiff
+  #|symdiff(a: list, b: list) | Elements of exactly one of the two lists. | symdiff([1, 2], [2, 3]) | symmetric_difference
+  #|subset(a: list, b: list) | True when every element of a is an element of b. | subset([1, 2], [1, 2, 3]) | issubset
+  #|member(x: expr, xs: list) | True when x is an element of xs. | member(2, [1, 2, 3]) | elem
   #|# Plots
   #|plot(f: expr | list, x: symbol, a?: number, b?: number) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
   #|listplot(points: list) | Plot a list of values, or of [x, y] pairs. | listplot(primes(100)) | scatter
@@ -403,7 +429,7 @@ let variable_like : Array[String] = [
   "angle", "outer", "rect", "polar", "contour", "conj", "adj", "fib", "disc", "kernel",
   "size", "string", "text", "float", "int", "quad", "tr", "len", "lim", "integral",
   "derivative", "D", "N", "project", "analytic", "cis", "numeric", "table", "filter",
-  "chinese", "eye", "root",
+  "chinese", "eye", "root", "count", "counts", "position", "elem", "member",
 ]
 
 ///|

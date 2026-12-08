@@ -202,6 +202,8 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       paren_if(head + " -> " + text_prec(body, 0), ctx > prec_rel + 1)
     }
     // An index into a value that is not known yet, as in p -> p[1].
+    Fn("index", [a, Fn("span", [lo, hi])]) =>
+      text_prec(a, prec_atom) + "[" + text_prec(lo, 0) + ".." + text_prec(hi, 0) + "]"
     Fn("index", [a, i]) => text_prec(a, prec_atom) + "[" + text_prec(i, 0) + "]"
     Fn(name, args) =>
       name + "(" + args.map(a => text_prec(a, 0)).join(", ") + ")"

@@ -256,6 +256,25 @@ const cases = [
   ["x = 3\nx < 1 or not x == 3", "false"],
   ["if(1 > 2 or 2 > 1 and 3 > 4, 1, 0)", "0"],
   ["and(true, false)", "false"],
+  // Lists and sets.
+  ["range(10)[3..5]", "[3, 4, 5]"],
+  ["range(10)[-2..-1]", "[9, 10]"],
+  ["f(xs) = xs[2..-2]\nf(range(5))", "[2, 3, 4]"],
+  ["p -> p[1..2]", "p -> p[1..2]"],
+  ["[take(range(5), 2), take(range(5), -2), drop(range(5), 3), drop(range(5), -3)]", "[[1, 2], [4, 5], [4, 5], [1, 2]]"],
+  ["zip([1, 2, 3], [a, b])", "[[1, a], [2, b]]"],
+  ["[count([1, 2, 1], 1), count(range(100), isprime), count(range(10), t -> t > 7)]", "[2, 25, 3]"],
+  ["position([a, b, a], a)", "[1, 3]"],
+  ["[unique([3, 1, 3, 2]), tally([a, b, a])]", "[[3, 1, 2], [[a, 2], [b, 1]]]"],
+  ["[any(isprime, [4, 6]), all(isprime, [2, 3]), any([]), all([])]", "[false, true, false, true]"],
+  ["partition(range(5), 2, 1)", "[[1, 2], [2, 3], [3, 4], [4, 5]]"],
+  ["sortby([-3, 1, -2], abs)", "[1, -2, -3]"],
+  ["[argmax([3, 9, 2, 9]), argmin([3, 9, 2])]", "[2, 3]"],
+  ["[differences([1, 4, 9]), accumulate([1, 2, 3]), rotate([1, 2, 3])]", "[[3, 5], [1, 3, 6], [2, 3, 1]]"],
+  ["groupby(range(6), t -> mod(t, 2))", "[[1, [1, 3, 5]], [0, [2, 4, 6]]]"],
+  ["[union([3, 1], [2, 1]), intersection([1, 2, 3], [2, 3, 4]), complement(range(5), [2, 4]), symdiff([1, 2], [2, 3])]", "[[1, 2, 3], [2, 3], [1, 3, 5], [1, 3]]"],
+  ["[subset([1, 2], [2, 1, 3]), member(4, [1, 2])]", "[true, false]"],
+  ["count(n, acc) = if(n == 0, acc, count(n - 1, acc + 1))\ncount(10, 0)", "10"],
   // An index into an unknown list prints as an index.
   ["p -> p[1] + p[2]", "p -> p[1] + p[2]"],
 ];
@@ -283,6 +302,10 @@ const errors = [
   ['nintegrate(a x, x, 0, 1)', /depends on a besides x/],
   ['randint(5, 1)', /range 5..1 is empty/],
   ['random(0, 1, -1)', /non-negative integer/],
+  ['range(5)[2..9]', /out of range/],
+  ['take(x, 2)', /expects a list/],
+  ['partition(range(5), 0)', /positive/],
+  ['all(t -> t, [x])', /neither true nor false/],
   ['seed(1.5)', /seed expects an integer/],
 ];
 

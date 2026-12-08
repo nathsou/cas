@@ -78,6 +78,7 @@ pub fn Integer::is_zero(Self) -> Bool
 pub fn Integer::isqrt(Self) -> Self
 pub fn Integer::jacobi(Self, Self) -> Int32?
 pub fn Integer::lcm(Self, Self) -> Self
+pub fn Integer::ln_abs(Self) -> Double
 pub fn Integer::mobius(Self) -> Int32
 pub fn Integer::mod_small(Self, Int32) -> Int32
 pub fn Integer::modinv(Self, Self) -> Self?
@@ -125,11 +126,13 @@ pub fn Rational::from_double(Double) -> Self?
 pub fn Rational::from_int(Int32) -> Self
 pub fn Rational::from_integer(Integer) -> Self
 pub fn Rational::inv(Self) -> Self
+pub fn Rational::is_huge(Self, Int32) -> Bool
 pub fn Rational::is_integer(Self) -> Bool
 pub fn Rational::is_minus_one(Self) -> Bool
 pub fn Rational::is_neg(Self) -> Bool
 pub fn Rational::is_one(Self) -> Bool
 pub fn Rational::is_zero(Self) -> Bool
+pub fn Rational::ln_abs(Self) -> Double
 pub fn Rational::mul(Self, Self) -> Self
 pub fn Rational::neg(Self) -> Self
 pub fn Rational::new(Integer, Integer) -> Self

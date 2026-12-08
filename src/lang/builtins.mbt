@@ -567,6 +567,10 @@ fn Session::builtin(
     Some(v) => return v
     None => ()
   }
+  match self.list_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
   match name {
     // --- algebra -------------------------------------------------------
     "expand" => {
@@ -1250,27 +1254,7 @@ fn Session::builtin(
         "reverse" => List(xs.rev())
         "sort" => {
           let ys = xs.copy()
-          // Numbers by value, lists lexicographically, the rest canonically.
-          fn order(u : Expr, v : Expr) -> Int {
-            match (u, v) {
-              (List(p), List(q)) => {
-                for i in 0..<(if p.length() < q.length() { p.length() } else { q.length() }) {
-                  let c = order(p[i], q[i])
-                  if c != 0 {
-                    return c
-                  }
-                }
-                p.length().compare(q.length())
-              }
-              _ =>
-                match
-                  (@expr.to_double(@expr.evalf(u)), @expr.to_double(@expr.evalf(v))) {
-                  (Some(p), Some(q)) => p.compare(q)
-                  _ => @expr.cmp(u, v)
-                }
-            }
-          }
-          ys.sort_by(order)
+          ys.sort_by(value_order)
           List(ys)
         }
         _ => {

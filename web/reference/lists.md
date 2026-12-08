@@ -1,6 +1,6 @@
 # Lists
 
-A list is written with brackets: `[1, 2, 3]`. Lists hold any expressions, including other lists: a matrix is a list of rows. Elements are numbered from 1: `v[1]` is the first element of `v`, and `M[i, j]` the element in row *i* and column *j*.
+A list is written with brackets: `[1, 2, 3]`. Lists hold any expressions, including other lists: a matrix is a list of rows. Elements are numbered from 1: `v[1]` is the first element of `v`, `v[-1]` the last, and `M[i, j]` the element in row *i* and column *j*. A **slice** `v[a..b]` gives the elements from position *a* to *b*; negative positions count from the end, so `v[2..-1]` is all but the first.
 
 Arithmetic works element by element: `[1, 2] + [3, 4]` is `[4, 6]`, and `2 [1, 2]` is `[2, 4]`. Most functions **thread** over lists: `sqrt([1, 4, 9])` is `[1, 2, 3]`.
 
@@ -17,7 +17,11 @@ v = [1, 4, 9, 16, 25, 36]
 [4, 16, 36]
 > fold((a, b) -> a + b, v)
 91
+> v[2..4]
+[4, 9, 16]
 ```
+
+Other functions count, search and rearrange: `count`, `position`, `tally`, `unique`, `sortby`, `groupby`, `partition`, `zip`, `take` and `drop`. The set functions (`union`, `intersection`, …) are in **Sets**.
 
 ## seq
 
@@ -565,3 +569,551 @@ v = [2, 3, 5, 7, 11]
 
 ### See also
 sum, fold, length
+
+## take
+
+`take(xs, n)` gives the first *n* elements of *xs*.
+
+`take(xs, -n)` gives the last *n* elements.
+
+### Details
+- If *xs* has fewer than *n* elements, all of them are given.
+- The slice `xs[a..b]` gives the elements from position *a* to *b*. Negative positions count from the end: `xs[-3..-1]` is the same as `take(xs, -3)`.
+
+### Examples
+#### Basic examples
+```
+> take(range(10), 3)
+[1, 2, 3]
+> take(range(10), -3)
+[8, 9, 10]
+```
+#### Scope
+Slices:
+```
+> v = range(10, 100, 10)
+v = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100]
+> v[3..5]
+[30, 40, 50]
+> v[2..-2]
+[20, 30, 40, 50, 60, 70, 80, 90]
+```
+#### Applications
+The five integers up to 30 with the largest totient:
+```
+> take(sortby(range(30), n -> -totient(n)), 5)
+[29, 23, 25, 19, 27]
+```
+#### Properties and relations
+`take` and `drop` split a list in two:
+```
+> join(take(range(6), 2), drop(range(6), 2))
+[1, 2, 3, 4, 5, 6]
+```
+
+### See also
+drop, first, last, rest
+
+## drop
+
+`drop(xs, n)` gives *xs* without its first *n* elements.
+
+`drop(xs, -n)` gives *xs* without its last *n* elements.
+
+### Examples
+#### Basic examples
+```
+> drop(range(10), 7)
+[8, 9, 10]
+> drop(range(10), -7)
+[1, 2, 3]
+```
+#### Applications
+The terms of a sequence after the first few, which have not settled yet:
+```
+> drop(nestlist(cos, 1.0, 40), 35)
+[0.739084868386714, 0.739085311606762, 0.73908501304842, 0.739085214160917, 0.739085078689123, 0.739085169944554]
+```
+
+### See also
+take, rest, partition
+
+## zip
+
+`zip(a, b, …)` gives the list of the first elements of the lists, then of their second elements, and so on: $[[a_1, b_1], [a_2, b_2], \ldots]$.
+
+### Details
+- The result is as long as the shortest list.
+- For lists of the same length, `zip(a, b)` is `transpose([a, b])`.
+
+### Examples
+#### Basic examples
+```
+> zip([1, 2, 3], [x, y, z])
+[[1, x], [2, y], [3, z]]
+```
+#### Scope
+Three lists:
+```
+> zip(range(3), [a, b, c], [true, false, true])
+[[1, a, true], [2, b, false], [3, c, true]]
+```
+#### Applications
+Points for `listplot`:
+```
+> xs = seq(k/4, k, 0, 8);
+> pts = zip(xs, map(t -> t^2, xs))
+pts = [[0, 0], [1/4, 1/16], [1/2, 1/4], [3/4, 9/16], [1, 1], [5/4, 25/16], [3/2, 9/4], [7/4, 49/16], [2, 4]]
+```
+Pairs of consecutive elements:
+```
+> v = primes(20)
+v = [2, 3, 5, 7, 11, 13, 17, 19]
+> zip(v, drop(v, 1))
+[[2, 3], [3, 5], [5, 7], [7, 11], [11, 13], [13, 17], [17, 19]]
+```
+
+### See also
+transpose, partition, map
+
+## count
+
+`count(xs, x)` gives the number of elements of *xs* equal to *x*.
+
+`count(xs, f)` gives the number of elements for which the function *f* is true.
+
+### Details
+- When the second argument is a lambda or the name of a function, it is applied to the elements; otherwise elements are compared with it.
+- Equality is structural: `1` and `1.0` are different elements.
+
+### Examples
+#### Basic examples
+```
+> count([1, 2, 1, 3, 1], 1)
+3
+> count(range(100), isprime)
+25
+```
+#### Scope
+A lambda:
+```
+> count(range(1000), n -> mod(n, 7) == 3)
+143
+```
+#### Applications
+How often each sum of two dice occurs:
+```
+> sums = flatten(seq(seq(i + j, j, 1, 6), i, 1, 6));
+> map(s -> count(sums, s), range(2, 12))
+[1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1]
+```
+#### Properties and relations
+`count(xs, f)` is the length of `select(f, xs)`:
+```
+> length(select(isprime, range(100)))
+25
+```
+
+### See also
+position, tally, select
+
+## position
+
+`position(xs, x)` gives the positions of the elements of *xs* equal to *x*.
+
+`position(xs, f)` gives the positions of the elements for which *f* is true.
+
+### Examples
+#### Basic examples
+```
+> position([a, b, a, c], a)
+[1, 3]
+> position(digits(2^50), 9)
+[6, 7, 8]
+```
+#### Applications
+Where the prime gaps are larger than 10:
+```
+> p = primes(1000);
+> position(differences(p), g -> g > 10)
+[30, 46, 47, 62, 66, 91, 97, 99, 114, 121, 137, 139, 146, 150, 154, 162]
+```
+
+### See also
+count, argmax, select
+
+## unique
+
+`unique(xs)` gives the elements of *xs* without repetitions, in the order in which they first appear.
+
+### Details
+- `union(xs)` also removes repetitions, but sorts the elements.
+- `deduplicate` is an alias.
+
+### Examples
+#### Basic examples
+```
+> unique([3, 1, 3, 2, 1])
+[3, 1, 2]
+```
+#### Applications
+The distinct last digits of the squares:
+```
+> unique(map(n -> mod(n^2, 10), range(100)))
+[1, 4, 9, 6, 5, 0]
+```
+
+### See also
+union, tally
+
+## tally
+
+`tally(xs)` gives each distinct element of *xs* with the number of times it occurs: $[[x_1, n_1], [x_2, n_2], \ldots]$.
+
+### Details
+- The elements appear in the order of their first occurrence; use `sort` for another order.
+- `counts` is an alias.
+
+### Examples
+#### Basic examples
+```
+> tally([a, b, a, c, a])
+[[a, 3], [b, 1], [c, 1]]
+```
+#### Applications
+Frequencies of the digits of $2^{1000}$:
+```
+> sort(tally(digits(2^1000)))
+[[0, 28], [1, 34], [2, 23], [3, 25], [4, 35], [5, 35], [6, 34], [7, 35], [8, 30], [9, 23]]
+```
+The distribution of the number of distinct prime factors below 1000:
+```
+> sort(tally(map(n -> length(primefactors(n)), range(2, 1000))))
+[[1, 193], [2, 508], [3, 275], [4, 23]]
+```
+
+### See also
+count, unique, groupby
+
+## any
+
+`any(f, xs)` is true when *f* is true for some element of *xs*.
+
+`any(xs)` is true when some element of *xs* is true.
+
+### Details
+- The elements are tested in order, and the test stops at the first true one.
+- A condition that is neither true nor false is an error.
+- `any` of an empty list is false.
+
+### Examples
+#### Basic examples
+```
+> any(isprime, [4, 6, 7])
+true
+> any([1 > 2, 3 > 4])
+false
+```
+#### Applications
+Is 1000 a sum of two squares?
+```
+> any(k -> issquare(1000 - k^2), range(0, 31))
+true
+```
+
+### See also
+all, select, count
+
+## all
+
+`all(f, xs)` is true when *f* is true for every element of *xs*.
+
+`all(xs)` is true when every element of *xs* is true.
+
+### Details
+- The test stops at the first false element. `all` of an empty list is true.
+
+### Examples
+#### Basic examples
+```
+> all(t -> t > 0, [1, 2, 3])
+true
+> all([true, 1 > 2])
+false
+```
+#### Applications
+Fermat's little theorem fails for 341 in base 3, though it holds in base 2:
+```
+> all(a -> powmod(a, 340, 341) == 1, [2, 3])
+false
+> powmod(2, 340, 341)
+1
+```
+
+### See also
+any, select
+
+## append
+
+`append(xs, x)` gives *xs* with *x* added at the end.
+
+### Details
+- To add the elements of a list, use `join`: `append([1], [2])` is `[1, [2]]`.
+
+### Examples
+#### Basic examples
+```
+> append([1, 2], 3)
+[1, 2, 3]
+> append([1], [2])
+[1, [2]]
+```
+#### Applications
+The Collatz path of 6, built one step at a time:
+```
+> step(p) = append(p, if(mod(last(p), 2) == 0, last(p)/2, 3 last(p) + 1))
+step(p) = (defined)
+> nest(step, [6], 8)
+[6, 3, 10, 5, 16, 8, 4, 2, 1]
+```
+
+### See also
+prepend, join
+
+## prepend
+
+`prepend(xs, x)` gives *xs* with *x* added at the start.
+
+### Examples
+#### Basic examples
+```
+> prepend([1, 2], 0)
+[0, 1, 2]
+```
+
+### See also
+append, join
+
+## partition
+
+`partition(xs, n)` splits *xs* into consecutive pieces of *n* elements.
+
+`partition(xs, n, step)` gives pieces of *n* elements that start *step* elements apart, overlapping when *step* < *n*.
+
+### Details
+- A shorter piece at the end is dropped.
+- `chunks` is an alias.
+
+### Examples
+#### Basic examples
+```
+> partition(range(7), 3)
+[[1, 2, 3], [4, 5, 6]]
+> partition(range(5), 2, 1)
+[[1, 2], [2, 3], [3, 4], [4, 5]]
+```
+#### Applications
+A list into a matrix:
+```
+> partition(range(9), 3)
+[[1, 2, 3], [4, 5, 6], [7, 8, 9]]
+```
+Moving averages over 3 values:
+```
+> map(w -> total(w)/3, partition([1, 4, 2, 8, 5, 7], 3, 1))
+[7/3, 14/3, 5, 20/3]
+```
+
+### See also
+take, drop, zip
+
+## sortby
+
+`sortby(xs, f)` sorts the elements of *xs* by the values of the function *f*.
+
+### Details
+- The values are compared as in `sort`: numbers by value, lists element by element.
+- The sort is stable: elements with the same value keep their order.
+- `sort_by` is an alias.
+
+### Examples
+#### Basic examples
+```
+> sortby([-3, 1, -2], abs)
+[1, -2, -3]
+```
+#### Applications
+Integers by their number of divisors:
+```
+> sortby(range(12), numdivisors)
+[1, 2, 3, 5, 7, 11, 4, 9, 6, 8, 10, 12]
+```
+Points by their distance to the origin:
+```
+> sortby([[3, 4], [1, 1], [0, 2]], p -> p[1]^2 + p[2]^2)
+[[1, 1], [0, 2], [3, 4]]
+```
+
+### See also
+sort, argmax
+
+## argmax
+
+`argmax(xs)` gives the position of the largest element of *xs*.
+
+### Details
+- When the largest value occurs several times, the first position is given.
+
+### Examples
+#### Basic examples
+```
+> argmax([3, 9, 2, 9])
+2
+```
+#### Applications
+The integer below 100 with the most divisors:
+```
+> d = map(numdivisors, range(100));
+> argmax(d)
+60
+> d[argmax(d)]
+12
+```
+
+### See also
+argmin, max, position
+
+## argmin
+
+`argmin(xs)` gives the position of the smallest element of *xs*.
+
+### Examples
+#### Basic examples
+```
+> argmin([3, 9, 2, 9])
+3
+```
+#### Applications
+The fraction $k/12$ closest to $\sqrt{2}$:
+```
+> argmin(map(k -> abs(k/12 - sqrt(2)), range(24)))
+17
+```
+
+### See also
+argmax, min
+
+## differences
+
+`differences(xs)` gives the differences $x_2 - x_1, x_3 - x_2, \ldots$ of consecutive elements.
+
+### Details
+- The result has one element fewer than *xs*. `accumulate` undoes it, up to the first element.
+- `diffs` is an alias.
+
+### Examples
+#### Basic examples
+```
+> differences([1, 4, 9, 16, 25])
+[3, 5, 7, 9]
+```
+#### Applications
+The second differences of a polynomial of degree 2 are constant:
+```
+> differences(differences(map(n -> 3n^2 + n, range(6))))
+[6, 6, 6, 6]
+```
+Gaps between primes:
+```
+> differences(primes(60))
+[1, 2, 2, 4, 2, 4, 2, 4, 6, 2, 6, 4, 2, 4, 6, 6]
+```
+
+### See also
+accumulate, diff
+
+## accumulate
+
+`accumulate(xs)` gives the running sums $x_1, x_1 + x_2, x_1 + x_2 + x_3, \ldots$
+
+### Details
+- It is `rest(foldlist((a, b) -> a + b, xs, 0))`.
+- `cumsum` is an alias.
+
+### Examples
+#### Basic examples
+```
+> accumulate(range(5))
+[1, 3, 6, 10, 15]
+```
+#### Scope
+Symbolic elements:
+```
+> accumulate([a, b, c])
+[a, a + b, a + b + c]
+```
+#### Applications
+The partial sums of the harmonic series:
+```
+> N(accumulate(map(k -> 1/k, range(8))))
+[1.0, 1.5, 1.83333333333333, 2.08333333333333, 2.28333333333333, 2.45, 2.59285714285714, 2.71785714285714]
+```
+
+### See also
+differences, foldlist, total
+
+## rotate
+
+`rotate(xs, k)` moves the first *k* elements of *xs* to the end.
+
+`rotate(xs)` rotates by one place.
+
+### Details
+- A negative *k* rotates to the right.
+
+### Examples
+#### Basic examples
+```
+> rotate(range(5), 2)
+[3, 4, 5, 1, 2]
+> rotate(range(5), -1)
+[5, 1, 2, 3, 4]
+```
+#### Applications
+A circulant matrix:
+```
+> seq(rotate([1, 2, 3], -k), k, 0, 2)
+[[1, 2, 3], [3, 1, 2], [2, 3, 1]]
+```
+
+### See also
+reverse, shuffle
+
+## groupby
+
+`groupby(xs, f)` groups the elements of *xs* by the value of the function *f*: $[[k_1, [\ldots]], [k_2, [\ldots]], \ldots]$.
+
+### Details
+- The groups appear in the order of their first element, and keep the order of the elements.
+- `gather` is an alias.
+
+### Examples
+#### Basic examples
+```
+> groupby(range(10), t -> mod(t, 3))
+[[1, [1, 4, 7, 10]], [2, [2, 5, 8]], [0, [3, 6, 9]]]
+```
+#### Applications
+Primes by their last digit:
+```
+> groupby(primes(60), p -> mod(p, 10))
+[[2, [2]], [3, [3, 13, 23, 43, 53]], [5, [5]], [7, [7, 17, 37, 47]], [1, [11, 31, 41]], [9, [19, 29, 59]]]
+```
+Integers by their number of divisors:
+```
+> groupby(range(16), numdivisors)
+[[1, [1]], [2, [2, 3, 5, 7, 11, 13]], [3, [4, 9]], [4, [6, 8, 10, 14, 15]], [6, [12]], [5, [16]]]
+```
+
+### See also
+tally, select, partition

@@ -140,7 +140,8 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Complex analysis | `re` `im` `conjugate` `abs` `arg` `expand_complex` `polar` `from_polar` `residue` `residues` `poles` `contour_integral` `laurent` `is_analytic` `cauchy_riemann` `harmonic_conjugate` |
 | Numbers | `N` `floor` `ceil` `round` `trunc` (exact integers, also from floats) |
 | Random numbers | `random` `randint` `seed` `shuffle` (xoshiro128**, seeded per session) |
-| Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `flatten` `join` `total` `max` `min` |
+| Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `sortby` `flatten` `join` `total` `max` `min` `take` `drop` `xs[a..b]` `zip` `count` `position` `unique` `tally` `any` `all` `append` `prepend` `partition` `argmax` `argmin` `differences` `accumulate` `rotate` `groupby` |
+| Sets | `union` `intersection` `complement` `symdiff` `subset` `member` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
 | Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |
 | Other | `latex` `text` `clear` `help` |

@@ -253,6 +253,13 @@ fn postfix_value(op : String, v : Expr) -> Expr raise EvalError {
 ///|
 /// xs[k], counting from 1 (from the end when negative).
 fn index_value(v : Expr, idx : Expr) -> Expr raise EvalError {
+  // xs[a..b]
+  if (v, idx) is (List(xs), Fn("span", [lo, hi])) {
+    match (lo.as_int(), hi.as_int()) {
+      (Some(a), Some(b)) => return List(slice_list(xs, a, b))
+      _ => raise EvalError("the bounds of a slice must be integers")
+    }
+  }
   match (v, idx.as_int()) {
     (List(xs), Some(k)) => {
       let j = if k < 0 { xs.length() + k } else { k - 1 }

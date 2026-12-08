@@ -32,9 +32,13 @@ pub fn parse_program(String) -> Array[Stmt] raise LangError
 
 pub fn quote_ast(Ast) -> @expr.Expr
 
+pub fn slice_list(Array[@expr.Expr], Int32, Int32) -> Array[@expr.Expr] raise EvalError
+
 pub fn tokenize(String) -> Array[Token] raise LangError
 
 pub let type_docs : Array[(String, String)]
+
+pub fn value_order(@expr.Expr, @expr.Expr) -> Int32
 
 // Errors
 pub(all) suberror EvalError {

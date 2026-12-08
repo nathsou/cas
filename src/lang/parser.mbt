@@ -41,7 +41,9 @@ fn is_digit(c : Char) -> Bool {
 }
 
 ///|
-let two_char_ops : Array[String] = [":=", "==", "!=", "<=", ">=", "->", "**"]
+let two_char_ops : Array[String] = [
+  ":=", "==", "!=", "<=", ">=", "->", "**", "..",
+]
 
 ///|
 pub fn tokenize(src : String) -> Array[Token] raise LangError {
@@ -86,8 +88,9 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
     if is_digit(c) || (c == '.' && i + 1 < n && is_digit(chars[i + 1])) {
       let sb = StringBuilder()
       while i < n && (is_digit(chars[i]) || chars[i] == '.') {
-        // Stop before a second dot.
-        if chars[i] == '.' && sb.to_string().contains(".") {
+        // Stop before a second dot, and before `..` (as in xs[2..5]).
+        if chars[i] == '.' &&
+          (sb.to_string().contains(".") || (i + 1 < n && chars[i + 1] == '.')) {
           break
         }
         sb.write_char(chars[i])
@@ -478,7 +481,12 @@ fn Parser::parse_postfix(self : Parser) -> Ast raise LangError {
       e = APostfix("'", e)
     } else if self.is_op("[") {
       self.advance() |> ignore
-      let idx = self.parse_expr()
+      let mut idx = self.parse_expr()
+      // xs[a..b] is a slice.
+      if self.is_op("..") {
+        self.advance() |> ignore
+        idx = ACall("span", [idx, self.parse_expr()])
+      }
       e = AIndex(e, idx)
       // m[i, j] is m[i][j]
       while self.is_op(",") {
