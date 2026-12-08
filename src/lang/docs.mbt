@@ -128,6 +128,13 @@ let doc_source : String =
   #|lucas(n: integer) | n-th Lucas number. | lucas(10) |
   #|primorial(n: integer) | Product of the primes up to n. | primorial(10) |
   #|digits(n: integer, b?: integer) | Digits of n in base b (10 by default), most significant first. | digits(2^100) |
+  #|from_digits(ds: list, b?: expr) | The number with digits ds in base b (10 by default). | from_digits([1, 0, 1], 2) |
+  #|to_base(n: integer, b: integer) | The digits of n in base b (2 to 36), as a string. | to_base(255, 16) |
+  #|from_base(s: string, b: integer) | The integer written s in base b (2 to 36). | from_base("ff", 16) |
+  #|continued_fraction(x: number, n?: integer) | Continued fraction of x: all terms for a rational, n (20 by default) for an irrational. | continued_fraction(sqrt(7), 12) | contfrac
+  #|convergents(x: number or list, n?: integer) | The convergents of x, or of the continued fraction with the given terms. | convergents(pi, 5) |
+  #|from_continued_fraction(terms: list) | The value of a continued fraction. | from_continued_fraction([4, 2, 6, 7]) | from_contfrac
+  #|rationalize(x: number, dx?: number) | The simplest rational within dx of x; without dx, the fraction a float stands for. | rationalize(pi, 1/100) |
   #|isqrt(n: integer) | Integer square root ⌊√n⌋. | isqrt(10^20 + 1) |
   #|iroot(n: integer, k: integer) | Integer k-th root ⌊n^(1/k)⌋. | iroot(10^30, 3) |
   #|issquare(n: integer) | Whether n is a perfect square. | issquare(144) |

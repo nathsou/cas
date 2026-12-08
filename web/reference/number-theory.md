@@ -870,7 +870,294 @@ The number of digits of a large number:
 ```
 
 ### See also
-fibonacci, factorial
+from_digits, to_base, fibonacci, factorial
+
+## from_digits
+
+`from_digits(ds)` gives the integer whose decimal digits are *ds*, most significant first.
+
+`from_digits(ds, b)` uses base *b*.
+
+### Details
+- The value is $\sum_i d_i\, b^{k-1-i}$ for $k$ digits. The digits need not be less than *b*, and *b* may be symbolic: the result is then a polynomial in *b*.
+- `from_digits(digits(n, b), b)` is $|n|$.
+
+### Examples
+#### Basic examples
+```
+> from_digits([1, 2, 3])
+123
+> from_digits([1, 0, 1, 1], 2)
+11
+```
+#### Scope
+A symbolic base gives a polynomial:
+```
+> from_digits([1, 2, 3], x)
+x^2 + 2*x + 3
+```
+#### Applications
+Reversing the digits of a number:
+```
+> from_digits(reverse(digits(2^20)))
+6758401
+```
+The palindromes among the squares below 1000:
+```
+> select(n -> digits(n) == reverse(digits(n)), seq(k^2, k, 1, 31))
+[1, 4, 9, 121, 484, 676]
+```
+
+### See also
+digits, to_base, from_base
+
+## to_base
+
+`to_base(n, b)` gives the digits of the integer *n* in base *b*, as a string.
+
+### Details
+- The base is from 2 to 36; the digits beyond 9 are the letters a to z.
+- A negative number starts with `-`.
+- For the digits as a list of integers, in any base, use `digits`.
+
+### Examples
+#### Basic examples
+```
+> to_base(255, 16)
+ff
+> to_base(10, 2)
+1010
+```
+#### Scope
+```
+> to_base(-35, 36)
+-z
+> to_base(2^64, 16)
+10000000000000000
+```
+#### Properties and relations
+`from_base` is the inverse:
+```
+> from_base(to_base(123456789, 7), 7)
+123456789
+```
+
+### See also
+from_base, digits
+
+## from_base
+
+`from_base(s, b)` gives the integer written as the string *s* in base *b*.
+
+### Details
+- The base is from 2 to 36. Letters stand for the digits beyond 9, in upper or lower case.
+- A leading `-` makes the number negative. Underscores are ignored, so long numbers can be grouped.
+
+### Examples
+#### Basic examples
+```
+> from_base("ff", 16)
+255
+> from_base("1010", 2)
+10
+```
+#### Scope
+```
+> from_base("DEAD_BEEF", 16)
+3735928559
+> from_base("-z", 36)
+-35
+```
+#### Possible issues
+Each character must be a digit of the base:
+```
+> from_base("129", 8)
+Error: from_base: '9' is not a digit in base 8
+```
+
+### See also
+to_base, from_digits
+
+## continued_fraction
+
+`continued_fraction(x)` gives the terms $[a_0, a_1, a_2, \ldots]$ of the continued fraction $x = a_0 + \cfrac{1}{a_1 + \cfrac{1}{a_2 + \cdots}}$.
+
+`continued_fraction(x, n)` gives the first *n* terms.
+
+### Details
+- A rational number has a finite continued fraction, given in full. A float is taken as the decimal it shows, so `0.1` is $1/10$.
+- For an irrational number such as $\sqrt 7$ or $\pi$, the first 20 terms are given by default, and at most 2000. They are computed from high-precision values at two precisions, so every term is correct.
+- $a_0 = \lfloor x \rfloor$ may be negative or 0; the other terms are positive.
+- `contfrac` is an alias.
+
+### Examples
+#### Basic examples
+```
+> continued_fraction(415/93)
+[4, 2, 6, 7]
+> continued_fraction(pi, 10)
+[3, 7, 15, 1, 292, 1, 1, 1, 2, 1]
+```
+#### Scope
+Quadratic irrationals have periodic continued fractions:
+```
+> continued_fraction(sqrt(7), 12)
+[2, 1, 1, 1, 4, 1, 1, 1, 4, 1, 1, 1]
+> continued_fraction((1 + sqrt(5))/2, 8)
+[1, 1, 1, 1, 1, 1, 1, 1]
+```
+The continued fraction of $e$ has a pattern:
+```
+> continued_fraction(E, 15)
+[2, 1, 2, 1, 1, 4, 1, 1, 6, 1, 1, 8, 1, 1, 10]
+```
+Negative numbers and floats:
+```
+> continued_fraction(-7/3)
+[-3, 1, 2]
+> continued_fraction(0.75)
+[0, 1, 3]
+```
+#### Applications
+The large term 292 in the continued fraction of $\pi$ is why $355/113$ is such a good approximation:
+```
+> N(355/113 - pi)
+2.66764189404967e-7
+```
+#### Properties and relations
+`from_continued_fraction` is the inverse for rationals:
+```
+> from_continued_fraction(continued_fraction(415/93))
+415/93
+```
+The Euclidean algorithm computes the same quotients:
+```
+> [floor(415/93), floor(93/43), floor(43/7), floor(7/1)]
+[4, 2, 6, 7]
+```
+
+### See also
+convergents, from_continued_fraction, rationalize
+
+## convergents
+
+`convergents(x, n)` gives the first *n* convergents of *x*: the fractions obtained by cutting its continued fraction after each term.
+
+`convergents([a0, a1, …])` gives the convergents of the continued fraction with those terms.
+
+### Details
+- The convergents $p_k/q_k$ come from $p_k = a_k p_{k-1} + p_{k-2}$ and $q_k = a_k q_{k-1} + q_{k-2}$.
+- They are the best rational approximations of *x*: no fraction with a smaller denominator is closer.
+- Without *n*, a rational has all its convergents and an irrational its first 20. The terms of the list may be symbolic.
+
+### Examples
+#### Basic examples
+```
+> convergents(pi, 5)
+[3, 22/7, 333/106, 355/113, 103993/33102]
+> convergents([1, 2, 2, 2])
+[1, 3/2, 7/5, 17/12]
+```
+#### Scope
+Symbolic terms:
+```
+> convergents([a, b, c])
+[a, (a*b + 1)/b, (c*(a*b + 1) + a)/(b*c + 1)]
+```
+#### Applications
+The convergents of $\sqrt 2$ give solutions of Pell's equation $p^2 - 2q^2 = \pm 1$:
+```
+> map(r -> numer(r)^2 - 2 denom(r)^2, convergents(sqrt(2), 8))
+[-1, 1, -1, 1, -1, 1, -1, 1]
+```
+Ratios of consecutive Fibonacci numbers are the convergents of the golden ratio:
+```
+> convergents((1 + sqrt(5))/2, 8)
+[1, 2, 3/2, 5/3, 8/5, 13/8, 21/13, 34/21]
+```
+#### Properties and relations
+The error of each convergent is less than $1/q^2$:
+```
+> map(r -> N(abs(r - pi) denom(r)^2), convergents(pi, 5))
+[0.141592653589793, 0.061959974100148, 0.935055734917114, 0.00340631193103036, 0.633219261856677]
+```
+
+### See also
+continued_fraction, from_continued_fraction, rationalize
+
+## from_continued_fraction
+
+`from_continued_fraction([a0, a1, …, an])` gives the value $a_0 + \cfrac{1}{a_1 + \cfrac{1}{\ddots + \cfrac{1}{a_n}}}$.
+
+### Details
+- The terms may be any expressions. `from_contfrac` is an alias.
+
+### Examples
+#### Basic examples
+```
+> from_continued_fraction([4, 2, 6, 7])
+415/93
+> from_continued_fraction([1, 1, 1, 1, 1])
+8/5
+```
+#### Scope
+```
+> from_continued_fraction([1, x])
+1/x + 1
+```
+#### Applications
+A periodic continued fraction converges to a quadratic irrational:
+```
+> N(from_continued_fraction(join([1], seq(2, k, 1, 30))) - sqrt(2))
+0.0
+```
+
+### See also
+continued_fraction, convergents
+
+## rationalize
+
+`rationalize(x)` gives the fraction that the float *x* stands for, such as $1/3$ for `0.333333333333333`.
+
+`rationalize(x, dx)` gives the simplest rational number within *dx* of *x*.
+
+### Details
+- Without *dx*, a float becomes the simplest fraction that agrees with it to about 14 digits, if that fraction has a denominator of at most $10^6$; otherwise the float is left as it is. Exact numbers are unchanged.
+- With *dx*, *x* can be any real number, exact or not. The simplest rational is the one with the smallest denominator; it is a convergent or a semiconvergent of *x*.
+- Threads over lists.
+
+### Examples
+#### Basic examples
+```
+> rationalize(0.333333333333333)
+1/3
+> rationalize(pi, 1/100)
+22/7
+```
+#### Scope
+```
+> rationalize([0.5, 0.125, 1.75])
+[1/2, 1/8, 7/4]
+> rationalize(sqrt(2), 10^-6)
+1393/985
+```
+#### Applications
+Recovering exact results from floating-point ones:
+```
+> rationalize(0.1 + 0.2)
+3/10
+> rationalize(nintegrate(x^2, x, 0, 1))
+1/3
+```
+#### Possible issues
+A float with no simple fraction stays a float:
+```
+> rationalize(N(pi))
+3.14159265358979
+```
+
+### See also
+continued_fraction, convergents, N
 
 ## isqrt
 

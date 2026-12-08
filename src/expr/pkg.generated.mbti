@@ -42,6 +42,8 @@ pub fn cpx_to_expr(Cpx) -> Expr
 
 pub fn csqrt(Cpx) -> Cpx
 
+pub fn decimal_approximation(Expr, Int32) -> @num.Rational raise BigFloatError
+
 pub fn display_terms(Array[Expr]) -> Array[Expr]
 
 pub fn div(Expr, Expr) -> Expr

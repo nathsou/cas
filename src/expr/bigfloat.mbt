@@ -954,3 +954,20 @@ pub fn settle_bigfloats(e : Expr) -> Expr raise BigFloatError {
   }
   go(e)
 }
+
+///|
+/// An approximation of a closed real expression with about `digits`
+/// significant digits, as an exact rational (a decimal fraction). Floats
+/// are taken as shown: 0.1 is 1/10. Not verified: compare two precisions
+/// to know which digits are right.
+pub fn decimal_approximation(
+  e : Expr,
+  digits : Int,
+) -> @num.Rational raise BigFloatError {
+  let v = bf_eval(e, digits)
+  if v.e >= 0 {
+    @num.Rational::from_integer(v.m * pow10(v.e))
+  } else {
+    @num.Rational::new(v.m, pow10(-v.e))
+  }
+}
