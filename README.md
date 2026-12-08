@@ -119,6 +119,27 @@ count(10^6, 0)                            # a tail call: runs in a loop
 select(n -> isprime(n) and not isprime(n + 2), range(50))   # infix and, or, not
 ```
 
+A function body can be a *block*: statements in braces, one per line or separated by `;`, whose variables and functions are local and whose value is that of the last statement. A local function can call itself.
+
+```
+newton(f, x0, n) = {
+  df = diff(f(x), x)
+  step(t) = t - f(t)/subs(df, x = t)
+  nest(step, x0, n)
+}
+newton(t -> t^2 - 2, 1, 3)                # 577/408
+```
+
+Pipes and method calls avoid nested parentheses. `x |> f(a)` and `x.f(a)` are both `f(x, a)`. `_` puts the value elsewhere: `pi |> N(_, 50)`. A line that starts with `|>` or `.f` continues the one before it. `map`, `select`, `fold`, `nest` and `while` also accept the data first.
+
+```
+range(100) |> select(isprime) |> map(p -> p^2) |> sum
+sin(x)^2 |> diff(x) |> integrate(x, 0, pi/2)    # 1
+range(20).select(isprime).sum                   # 77
+```
+
+`|>`, `.f` and `_` are rewritten when parsed into the calls they stand for, so they cost nothing at run time. The local variables of a block in a compiled function get slots in the same frame as the parameters, so a block runs as fast as the equivalent nested expression.
+
 A call that is the last thing a function does (a *tail call*, including through the branches of `if`) reuses the current call instead of nesting, so tail recursion has no depth limit. Other recursion nests and stops with "recursion too deep" when the JavaScript stack runs out, after about 500 to 800 levels in Chrome or Node. A loop (`while`, or recursion through tail calls) may take at most a million steps, so that a mistake ends with an error rather than a hang; `maxsteps(oo)` lifts that limit, and with it the language is Turing complete. In the notebook, **Stop** interrupts any computation.
 
 The functions you define and the lambdas you make are compiled the first time they run: their body becomes a tree in which parameters are numbered slots instead of names looked up at each call, number literals and constants are already values, and `if` and calls are their own nodes. Calls to other functions are still resolved when they run, so redefining a function changes the behaviour of those that call it. This is compilation to a tree the evaluator walks, not to machine code: the JavaScript or WebAssembly engine compiles the evaluator itself.

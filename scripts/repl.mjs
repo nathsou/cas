@@ -97,7 +97,7 @@ function printPage(hit) {
       else if (n.kind === 'heading') out.push('', indent + c('1', n.text));
       else if (n.kind === 'example') {
         for (const it of n.items) {
-          out.push(indent + c('36', '› ') + it.input);
+          out.push(indent + c('36', '› ') + it.input.replace(/\n/g, '\n' + indent + '  '));
           for (const l of it.output) out.push(indent + '  ' + (l.startsWith('Error:') ? c('31', l) : l));
         }
       }

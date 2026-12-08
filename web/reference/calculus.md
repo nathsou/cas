@@ -246,12 +246,12 @@ oo
 Error: integrate: the integral does not converge: the integrand has a pole at x = 0 inside the interval
 ```
 #### Possible issues
-Integrals without an elementary antiderivative stay unevaluated; `nintegrate` gives their value:
+Integrals without an elementary antiderivative, or one in terms of a special function such as `Si` or `erf`, stay unevaluated; `nintegrate` gives their value:
 ```
-> integrate(sin(x)/x, x, 0, 1)
-Integral(sin(x)/x, x, 0, 1)
-> nintegrate(sin(x)/x, x, 0, 1)
-0.946083070367183
+> integrate(sqrt(1 + x^3), x, 0, 1)
+Integral(sqrt(x^3 + 1), x, 0, 1)
+> nintegrate(sqrt(1 + x^3), x, 0, 1)
+1.11144797053258
 ```
 Only poles where a polynomial denominator vanishes are found inside the interval. Poles of functions such as `tan` are not, and the result is then wrong:
 ```
@@ -500,6 +500,7 @@ laurent, limit, diff, sum
 `sum(e, k, a, b)` gives $\sum_{k=a}^{b} e$.
 
 ### Details
+- `sum(xs)` adds the elements of a list, as `total` does, so that `xs |> sum` and `xs.sum` work.
 - With numeric bounds and at most 2000 terms, the terms are added one by one, and the body is evaluated for each value of *k*, so it may contain calls such as `isprime(k)`.
 - Otherwise, closed forms are used: **polynomial** summands by Faulhaber's formulas (sums of powers, through Bernoulli numbers), **geometric** summands $c\,r^k$, and, for $b = \infty$: convergent geometric series, $\sum_{k \ge 1} 1/k^p$ for even $p \le 8$ (values of $\zeta$), the same with alternating signs $(-1)^k$ or over odd $k$ only, the alternating harmonic series ($\log 2$), Leibniz's series $\sum_{k \ge 0} (-1)^k/(2k + 1) = \pi/4$ and its cube analogue, and the exponential series $\sum x^k/k!$. Constant factors are taken out first. A series whose terms do not tend to 0 gives $\pm\infty$.
 - Sums without a closed form stay unevaluated.
@@ -513,6 +514,13 @@ n*(n + 1)*(2*n + 1)/6
 5050
 ```
 #### Scope
+The elements of a list:
+```
+> sum([1, 2, 3, 4])
+10
+> range(10).map(k -> k^3).sum
+3025
+```
 Geometric sums:
 ```
 > sum(2^k, k, 0, n)
@@ -578,6 +586,7 @@ product, total, seq, series
 `product(e, k, a, b)` gives $\prod_{k=a}^{b} e$.
 
 ### Details
+- `product(xs)` multiplies the elements of a list, so that `xs |> product` and `xs.product` work.
 - With numeric bounds and at most 2000 factors, the factors are multiplied out, and the body is evaluated for each value of *k*. Otherwise the product stays unevaluated.
 - Exact products of many fractions can have very large numerators and denominators; a float factor such as `4.0` keeps the computation in floating point.
 
@@ -590,6 +599,13 @@ product, total, seq, series
 51/100
 ```
 #### Scope
+The elements of a list:
+```
+> product([2, 3, 7])
+42
+> range(5).product
+120
+```
 Symbolic factors:
 ```
 > expand(product(x - k, k, 1, 3))

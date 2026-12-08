@@ -410,6 +410,7 @@ fn quote(a : @lang.Ast) -> Expr {
     AIndex(x, i) => Fn("index", [quote(x), quote(i)])
     ALambda(ps, body) =>
       Fn("Lambda", [List(ps.map(p => Expr::Sym(p))), quote(body)])
+    ABlock(items, result) => @lang.quote_block(items, result, quote)
   }
 }
 

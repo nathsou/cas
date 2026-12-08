@@ -70,6 +70,9 @@ export function parseTopic(src, file = '') {
       for (i++; i < lines.length && !lines[i].startsWith('```'); i++) {
         const l = lines[i];
         if (l.startsWith('> ')) items.push({ input: l.slice(2), output: [] });
+        // `| …` continues the input above it, for code on several lines.
+        else if ((l.startsWith('| ') || l === '|') && items.length && !items[items.length - 1].output.length)
+          items[items.length - 1].input += '\n' + l.slice(2);
         else if (items.length) items[items.length - 1].output.push(l);
         else if (l.trim()) throw new Error(`${file}:${i + 1}: an example block starts with an input line "> …"`);
       }

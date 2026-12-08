@@ -128,6 +128,7 @@ seq, map, select
 `map(f, xs)` applies the function *f* to each element of *xs*.
 
 ### Details
+- `map(xs, f)`, with the list first, is the same, so that `xs |> map(f)` and `xs.map(f)` work.
 - *f* can be a lambda (`t -> t^2`), a builtin function name (`sin`), or a function you defined.
 - `map` does not descend into nested lists: *f* receives each element, lists included.
 - Many functions thread over lists on their own: `sin([0, pi])` works without `map`.
@@ -139,6 +140,13 @@ seq, map, select
 [1, 4, 9]
 ```
 #### Scope
+In a pipe, or as a method:
+```
+> [1, 2, 3] |> map(t -> t^2)
+[1, 4, 9]
+> range(5).map(t -> 2^t)
+[2, 4, 8, 16, 32]
+```
 Builtin functions:
 ```
 > map(sin, [0, pi/6, pi/2])
@@ -179,6 +187,7 @@ select, fold, seq, nest
 `select(f, xs)` gives the elements of *xs* for which `f(x)` is true.
 
 ### Details
+- `select(xs, f)`, with the list first, is the same, so that `xs |> select(f)` and `xs.select(f)` work.
 - The test may give `true`/`false`, or a comparison or equation that can be decided, such as `t > 2` or `mod(t, 3) == 0`.
 - A condition that cannot be decided (because of a symbol) counts as false.
 - `filter` is an alias.
@@ -190,6 +199,13 @@ select, fold, seq, nest
 [3, 4]
 ```
 #### Scope
+In a pipe, or as a method:
+```
+> range(30) |> select(isprime)
+[2, 3, 5, 7, 11, 13, 17, 19, 23, 29]
+> range(10).select(t -> mod(t, 3) == 0)
+[3, 6, 9]
+```
 Builtin predicates:
 ```
 > select(isprime, range(30))
@@ -227,6 +243,7 @@ map, fold, if, and
 `fold(f, xs)` starts from the first element instead: $f(\ldots f(x_1, x_2)\ldots, x_n)$.
 
 ### Details
+- `fold(xs, f, init)`, with the list first, is the same, so that `xs |> fold(f, init)` works.
 - *f* takes two arguments: the accumulated value and the next element.
 - With an empty list, `init` is returned; without `init`, an empty list is an error.
 - Known as *reduce* in other languages; `reduce` is an alias. `foldlist` gives all the intermediate values.
@@ -238,6 +255,11 @@ map, fold, if, and
 3628800
 ```
 #### Scope
+In a pipe:
+```
+> range(5) |> fold((a, b) -> 10a + b)
+12345
+```
 An initial value:
 ```
 > fold((a, b) -> a + b, [1, 2, 3], 100)
@@ -285,6 +307,7 @@ foldlist, nest, total, map
 `foldlist(f, xs)` starts from the first element.
 
 ### Details
+- `foldlist(xs, f, init)`, with the list first, is the same, so that `xs |> foldlist(f)` works.
 - The last element is `fold(f, xs, init)`. With an initial value the result has one more element than *xs*.
 - `scan` is an alias.
 
@@ -295,6 +318,11 @@ foldlist, nest, total, map
 [1, 3, 6, 10]
 ```
 #### Scope
+In a pipe:
+```
+> range(6) |> foldlist((a, b) -> a b)
+[1, 2, 6, 24, 120, 720]
+```
 ```
 > foldlist((a, b) -> a + b, [1, 2, 3, 4], 100)
 [100, 101, 103, 106, 110]
@@ -802,6 +830,7 @@ count, unique, groupby, histogram
 `any(xs)` is true when some element of *xs* is true.
 
 ### Details
+- `any(xs, f)`, with the list first, is the same, so that `xs |> any(f)` works.
 - The elements are tested in order, and the test stops at the first true one.
 - A condition that is neither true nor false is an error.
 - `any` of an empty list is false.
@@ -812,6 +841,12 @@ count, unique, groupby, histogram
 > any(isprime, [4, 6, 7])
 true
 > any([1 > 2, 3 > 4])
+false
+```
+#### Scope
+In a pipe:
+```
+> [4, 6, 9] |> any(isprime)
 false
 ```
 #### Applications
@@ -831,6 +866,7 @@ all, select, count
 `all(xs)` is true when every element of *xs* is true.
 
 ### Details
+- `all(xs, f)`, with the list first, is the same, so that `xs |> all(f)` works.
 - The test stops at the first false element. `all` of an empty list is true.
 
 ### Examples
@@ -840,6 +876,12 @@ all, select, count
 true
 > all([true, 1 > 2])
 false
+```
+#### Scope
+In a pipe:
+```
+> [2, 3, 5] |> all(isprime)
+true
 ```
 #### Applications
 Fermat's little theorem fails for 341 in base 3, though it holds in base 2:

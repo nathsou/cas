@@ -6,6 +6,8 @@ A program is a sequence of statements, one per line or separated by `;`. A state
 - `f(x, y) = e` defines a function. Its body is evaluated at each call, with the arguments in place of the parameters; functions are **compiled** on definition, so loops and recursion run fast.
 - `t -> e` (or `(a, b) -> e`) is an anonymous function, a **lambda**, for `map`, `select`, `fold`, `nest` and `while`.
 - `if(c, a, b)` chooses; recursion and `while` repeat. A call that is the last thing a function does (a **tail call**) runs in a loop, so tail recursion has no depth limit.
+- `{ … }` is a **block**: statements on separate lines or separated by `;`, with variables and functions local to the block. Its value is that of its last statement.
+- `x |> f(a)` is a **pipe**: it is `f(x, a)`, so that steps read from left to right instead of from the inside out. `x.f(a)` is the same as a **method call**.
 
 With recursion or `while`, the language is Turing complete. Loops are limited to a million steps by default, so that a mistake ends with an error rather than a hang: `maxsteps` changes the limit.
 
@@ -16,6 +18,108 @@ fact(n) = if(n = 0, 1, n*fact(n - 1))
 2432902008176640000
 > nestlist(t -> if(mod(t, 2) == 0, t/2, 3t + 1), 6, 8)
 [6, 3, 10, 5, 16, 8, 4, 2, 1]
+```
+
+### Blocks
+
+A function whose body is a block computes in steps, with local variables, as in most programming languages:
+```
+> f(x) = {
+|   a = x^2
+|   b = a + 1
+|   a b
+| }
+f(x) = x^2*(x^2 + 1)
+> f(3)
+90
+> f(t)
+t^2*(t^2 + 1)
+```
+On one line, separate the statements with `;`:
+```
+> g(x) = { s = sin(x); c = cos(x); s^2 - c^2 }
+g(x) = sin(x)^2 - cos(x)^2
+> g(pi/3)
+1/2
+```
+Assignments in a block do not change the variables outside it, and a variable can be reassigned inside it:
+```
+> n = 5
+n = 5
+> m = { n = n + 1; n = 2n; n }
+m = 12
+> [n, m]
+[5, 12]
+```
+`name(params) = …` inside a block defines a local function. It can call itself, and a call in tail position runs in a loop:
+```
+> fact(n) = {
+|   go(k, acc) = if(k == 0, acc, go(k - 1, k acc))
+|   go(n, 1)
+| }
+fact(n) = go(n, 1)
+> fact(25)
+15511210043330985984000000
+```
+Blocks are expressions, so they can also be a branch of `if`, the body of a lambda, or the right side of an assignment:
+```
+> h(x) = if(x < 0, { y = -x; y^2 }, { sqrt(x) })
+h(x) = if(x < 0, x^2, sqrt(x))
+> [h(-3), h(4)]
+[9, 2]
+> map(t -> { u = t + 1; u^2 }, [1, 2, 3])
+[4, 9, 16]
+```
+
+### Pipes and method calls
+
+`x |> f` is `f(x)`, and `x |> f(a, b)` is `f(x, a, b)`: the value on the left becomes the first argument. A chain of pipes reads in the order the steps happen:
+```
+> x^4 - 1 |> factor
+(x - 1)*(x + 1)*(x^2 + 1)
+> sin(x)^2 |> diff(x) |> integrate(x, 0, pi/2)
+1
+> range(30) |> select(isprime) |> map(p -> p^2) |> sum
+2397
+```
+`map`, `select`, `fold`, `any`, `all`, `nest` and `while` take their function first, but also accept the list or start value first, as a pipe gives it. Where the value should go elsewhere, write `_`, and the value goes there; `_` can appear in any expression:
+```
+> pi |> N(_, 40)
+3.141592653589793238462643383279502884197
+> x^3 |> diff(_, x) |> _ + 1
+3*x^2 + 1
+```
+A lambda on the right of a pipe is applied to the value:
+```
+> 5 |> t -> t^2 |> t -> t + 1
+26
+```
+`x.f(a)` is the same as `x |> f(a)`, and `x.f` as `x |> f`:
+```
+> [3, 1, 2].sort.reverse
+[3, 2, 1]
+> range(20).select(isprime).sum
+77
+```
+After a pipe, a method call applies to the whole pipeline, as another pipe would:
+```
+> range(5) |> map(k -> k^2).sum
+55
+```
+Otherwise a method call binds as tightly as an index, so `(x + 1)^3.expand` expands only the 3. Put the expression in parentheses, or use a pipe, whose left side is the whole expression:
+```
+> ((x + 1)^3).expand
+x^3 + 3*x^2 + 3*x + 1
+> (x + 1)^3 |> expand
+x^3 + 3*x^2 + 3*x + 1
+```
+A line that starts with `|>` or `.f` continues the previous one, so that a pipeline can be written one step per line:
+```
+> range(1, 10)
+|   |> map(k -> 1/k^2)
+|   |> sum
+|   |> N
+1.54976773116654
 ```
 
 ## latex
@@ -305,6 +409,7 @@ and, or, if
 `nest(f, x, n)` applies the function *f* to *x*, *n* times: $f(f(\ldots f(x)\ldots))$.
 
 ### Details
+- `nest(x, f, n)`, with the start value first, is the same, so that `x |> nest(f, n)` works.
 - *f* can be a lambda, a builtin or a function you defined. `nest(f, x, 0)` is *x*.
 - `nestlist` gives all the intermediate values; `while` repeats until a condition fails.
 
@@ -315,6 +420,11 @@ and, or, if
 (x^2 + 1)^2 + 1
 ```
 #### Scope
+In a pipe:
+```
+> 1 |> nest(t -> 1 + 1/t, 6)
+21/13
+```
 Builtins:
 ```
 > nest(sin, x, 3)
@@ -349,6 +459,7 @@ nestlist, while, fold
 `nestlist(f, x, n)` gives the list $[x, f(x), f(f(x)), \ldots]$ of *x* and the results of applying *f* to it 1 to *n* times.
 
 ### Details
+- `nestlist(x, f, n)`, with the start value first, is the same, so that `x |> nestlist(f, n)` works.
 - The list has $n + 1$ elements; the last is `nest(f, x, n)`.
 
 ### Examples
@@ -358,6 +469,11 @@ nestlist, while, fold
 [1, 3/2, 17/12, 577/408]
 ```
 #### Scope
+In a pipe:
+```
+> 1 |> nestlist(t -> 3t, 4)
+[1, 3, 9, 27, 81]
+```
 Floats:
 ```
 > nestlist(sqrt, 2.0, 4)
@@ -385,6 +501,7 @@ nest, foldlist, listplot
 `while(test, f, x, max)` stops with an error after *max* steps.
 
 ### Details
+- `while(x, test, f)`, with the start value first, is the same, so that `x |> while(test, f)` works.
 - `test` and *f* are functions of one argument. If `test(x)` is false at the start, *x* is returned unchanged.
 - The number of steps is limited by `maxsteps()` (a million by default) unless *max* is given; `oo` removes the limit.
 - `nestwhile` is an alias.
@@ -396,6 +513,11 @@ nest, foldlist, listplot
 25/32
 ```
 #### Scope
+In a pipe:
+```
+> 1000 |> while(t -> t > 1, t -> t/3)
+1000/2187
+```
 The smallest integer whose square exceeds 1000:
 ```
 > while(t -> t^2 <= 1000, t -> t + 1, 1)

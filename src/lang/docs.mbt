@@ -44,8 +44,8 @@ let doc_source : String =
   #|nintegrate(f: expr, x: symbol, a: number, b: number) | Numerical integral (tanh-sinh and adaptive Gauss–Kronrod quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
   #|limit(f: expr, x: symbol, a: expr, dir?: "+" | "-") | Limit as x tends to a; dir "+" or "-" for a one-sided limit. | limit(sin(x)/x, x, 0) | lim
   #|series(f: expr, x: symbol, a?: expr, n?: integer) | Taylor or Laurent series around a, up to order n. | series(exp(x), x, 0, 6) | taylor
-  #|sum(e: expr, k: symbol, a: expr, b: expr) | Sum over k from a to b; symbolic bounds and oo allowed. | sum(k^2, k, 1, n) |
-  #|product(e: expr, k: symbol, a: expr, b: expr) | Product over k from a to b. | product(k, k, 1, 10) |
+  #|sum(e: expr, k: symbol, a: expr, b: expr) | Sum over k from a to b; symbolic bounds and oo allowed. sum(xs) adds the elements of a list. | sum(k^2, k, 1, n) |
+  #|product(e: expr, k: symbol, a: expr, b: expr) | Product over k from a to b; product(xs) multiplies the elements of a list. | product(k, k, 1, 10) |
   #|# Equations
   #|solve(eq: equation | list, x?: symbol | list) | Exact solutions; a list of equations and variables for systems. | solve(x^2 - 3x + 2 = 0, x) |
   #|nsolve(eq: equation, x: symbol, x0?: number | list, maxiter?: integer) | Numerical root: damped Newton from x0 (default 1), or in a bracket [a, b] where the sign changes; at most maxiter steps (default 100). | nsolve(x^x = 1998, x, 2) | findroot

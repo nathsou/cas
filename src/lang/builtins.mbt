@@ -221,6 +221,60 @@ fn bool_of(e : Expr) -> Bool? {
 }
 
 ///|
+/// Whether a value can be called: a lambda, or the name of a function.
+fn Session::is_callable(self : Session, v : Expr) -> Bool {
+  match v {
+    Fn("Lambda", _) => true
+    Sym(n) => self.funcs.contains(n) || is_call_name(n)
+    _ => false
+  }
+}
+
+///|
+/// The arguments of a function that takes a function first, given with
+/// the data first, as `xs |> map(f)` and `xs.map(f)` give them: put back in
+/// order. map(xs, f) is map(f, xs), nest(x, f, n) is nest(f, x, n) and
+/// while(x, test, f) is while(test, f, x).
+fn Session::data_first(
+  self : Session,
+  name : String,
+  a : Array[Expr],
+) -> Array[Expr] {
+  match name {
+    "map"
+    | "select"
+    | "filter"
+    | "fold"
+    | "reduce"
+    | "foldlist"
+    | "scan"
+    | "any"
+    | "all" =>
+      if a.length() >= 2 && a[0] is List(_) && self.is_callable(a[1]) {
+        [a[1], a[0], ..a[2:]]
+      } else {
+        a
+      }
+    "nest" | "nestlist" =>
+      if a.length() == 3 && !self.is_callable(a[0]) && self.is_callable(a[1]) {
+        [a[1], a[0], a[2]]
+      } else {
+        a
+      }
+    "while" | "nestwhile" =>
+      if a.length() >= 3 &&
+        !self.is_callable(a[0]) &&
+        self.is_callable(a[1]) &&
+        self.is_callable(a[2]) {
+        [a[1], a[2], a[0], ..a[3:]]
+      } else {
+        a
+      }
+    _ => a
+  }
+}
+
+///|
 /// Applies a callable value (lambda, or the name of a user/builtin function).
 pub fn Session::apply(
   self : Session,
@@ -559,6 +613,7 @@ fn Session::builtin(
     Some(v) => return v
     None => ()
   }
+  let a = self.data_first(name, a)
   match self.la_builtin(name, a) {
     Some(v) => return v
     None => ()
@@ -833,6 +888,13 @@ fn Session::builtin(
       }
       @calc.series(a[0], x, point, n)
     }
+    "sum" | "product" if a is [List(xs)] =>
+      // sum(xs), product(xs): of the elements of a list.
+      if name == "sum" {
+        @expr.add(xs)
+      } else {
+        @expr.mul(xs)
+      }
     "sum" => {
       arity(name, a, 4, 4)
       let k = sym_name(a[1], "the index of sum")

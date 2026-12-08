@@ -36,13 +36,33 @@ fn is_ident_start(c : Char) -> Bool {
 }
 
 ///|
+/// The token of a dot at the start of a line (see `tokenize`).
+let chain_dot = ". "
+
+///|
+/// Whether the next line, from `i`, goes on with a chain: `|> f` or
+/// `.f(…)`, so that a pipeline can be written one step per line.
+fn continues_chain(chars : Array[Char], i : Int) -> Bool {
+  let mut j = i
+  while j < chars.length() &&
+        (chars[j] == ' ' || chars[j] == '\t' || chars[j] == '\r' || chars[j] == '\n') {
+    j += 1
+  }
+  if j + 1 >= chars.length() {
+    return false
+  }
+  (chars[j] == '|' && chars[j + 1] == '>') ||
+  (chars[j] == '.' && is_ident_start(chars[j + 1]))
+}
+
+///|
 fn is_digit(c : Char) -> Bool {
   c >= '0' && c <= '9'
 }
 
 ///|
 let two_char_ops : Array[String] = [
-  ":=", "==", "!=", "<=", ">=", "->", "**", "..",
+  ":=", "==", "!=", "<=", ">=", "->", "**", "..", "|>",
 ]
 
 ///|
@@ -52,7 +72,9 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
   let mut i = 0
   let mut line = 1
   let mut col = 1
-  let mut depth = 0
+  // Open brackets: newlines inside ( and [ continue the line; inside { }
+  // they separate the statements of a block.
+  let open : Array[Char] = []
   let n = chars.length()
   let push = fn(t : Tok, l : Int, c : Int) { toks.push({ tok: t, line: l, col: c }) }
   while i < n {
@@ -63,10 +85,14 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
       // previous token does not expect a continuation.
       let cont = match toks.last() {
         Some({ tok: TOp(op), .. }) =>
-          op != ")" && op != "]" && op != "!" && op != "'" && op != ";"
+          op != ")" && op != "]" && op != "}" && op != "!" && op != "'" && op != ";"
         _ => false
       }
-      if depth == 0 && !cont {
+      let separates = match open.last() {
+        None | Some('{') => true
+        _ => false
+      }
+      if separates && !cont && !continues_chain(chars, i + 1) {
         push(TNewline, line, col)
       }
       i += 1
@@ -88,9 +114,13 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
     if is_digit(c) || (c == '.' && i + 1 < n && is_digit(chars[i + 1])) {
       let sb = StringBuilder()
       while i < n && (is_digit(chars[i]) || chars[i] == '.') {
-        // Stop before a second dot, and before `..` (as in xs[2..5]).
+        // Stop before a second dot, before `..` (as in xs[2..5]) and before
+        // a method call (as in 2.5.floor).
         if chars[i] == '.' &&
-          (sb.to_string().contains(".") || (i + 1 < n && chars[i + 1] == '.')) {
+          (
+            sb.to_string().contains(".") ||
+            (i + 1 < n && (chars[i + 1] == '.' || is_ident_start(chars[i + 1])))
+          ) {
           break
         }
         sb.write_char(chars[i])
@@ -154,11 +184,19 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
       }
     }
     match c {
-      '(' | '[' => depth += 1
-      ')' | ']' => depth = Int::max(0, depth - 1)
+      '(' | '[' | '{' => open.push(c)
+      ')' | ']' | '}' => open.pop() |> ignore
       _ => ()
     }
-    if "+-*/^()[],;=<>!'".contains_char(c) {
+    // A dot that starts a line continues a chain: it applies to all that
+    // comes before, as a pipe does, and not to the last step alone.
+    if c == '.' && toks.length() > 0 && toks[toks.length() - 1].line < line {
+      push(TOp(chain_dot), line, start_col)
+      i += 1
+      col += 1
+      continue
+    }
+    if "+-*/^()[]{},;=<>!'.".contains_char(c) {
       push(TOp(c.to_string()), line, start_col)
       i += 1
       col += 1
@@ -182,6 +220,9 @@ pub(all) enum Ast {
   APostfix(String, Ast)
   AIndex(Ast, Ast)
   ALambda(Array[String], Ast)
+  // { a = …; b = …; result }: local bindings, in order ("" for a statement
+  // whose value is dropped), then the value of the block.
+  ABlock(Array[(String, Ast)], Ast)
 } derive(Eq, Hash)
 
 ///|
@@ -202,6 +243,9 @@ pub(all) struct Stmt {
 priv struct Parser {
   toks : Array[Token]
   mut pos : Int
+  // Set while parsing the right side of a pipe, whose first operand takes
+  // no method call: in `xs |> map(f).sum`, `.sum` applies to the pipe.
+  mut pipe_rhs : Bool
 }
 
 ///|
@@ -254,7 +298,7 @@ fn Parser::expect(self : Parser, op : String) -> Unit raise LangError {
 
 ///|
 pub fn parse_program(src : String) -> Array[Stmt] raise LangError {
-  let p : Parser = { toks: tokenize(src), pos: 0 }
+  let p : Parser = { toks: tokenize(src), pos: 0, pipe_rhs: false }
   let out : Array[Stmt] = []
   for ;; {
     while p.peek() == TNewline || p.is_op(";") {
@@ -332,7 +376,79 @@ fn Parser::parse_expr(self : Parser) -> Ast raise LangError {
     }
     _ => ()
   }
-  self.parse_or()
+  let mut lhs = self.parse_or()
+  // x |> f(a): pipes, from the left; also a method call on a new line.
+  let mut piped = false
+  for ;; {
+    if self.is_op(chain_dot) || (piped && self.is_op(".")) {
+      lhs = self.parse_method(lhs)
+      continue
+    }
+    if !self.is_op("|>") {
+      break
+    }
+    self.advance() |> ignore
+    piped = true
+    self.pipe_rhs = true
+    let rhs = match (self.peek(), self.peek_at(1)) {
+      // x |> t -> t^2 |> g: the lambda's body stops at the next pipe.
+      (TIdent(name), TOp("->")) => {
+        self.advance() |> ignore
+        self.advance() |> ignore
+        ALambda([name], self.parse_or())
+      }
+      _ => self.parse_or()
+    }
+    lhs = self.pipe_into(lhs, rhs)
+  }
+  lhs
+}
+
+///|
+fn count_placeholders(a : Ast) -> Int {
+  match a {
+    AIdent("_") => 1
+    ANum(_) | AStr(_) | AIdent(_) => 0
+    ACall(_, xs) | AList(xs) =>
+      xs.iter().fold(init=0, (k, x) => k + count_placeholders(x))
+    ABin(_, x, y) | AIndex(x, y) => count_placeholders(x) + count_placeholders(y)
+    ANeg(x) | APostfix(_, x) => count_placeholders(x)
+    // A lambda's own `_` is its business.
+    ALambda(ps, body) => if ps.contains("_") { 0 } else { count_placeholders(body) }
+    ABlock(items, r) => {
+      // Up to a binding of `_`, as made by an inner pipe.
+      let mut k = 0
+      for it in items {
+        k += count_placeholders(it.1)
+        if it.0 == "_" {
+          return k
+        }
+      }
+      k + count_placeholders(r)
+    }
+  }
+}
+
+///|
+/// The syntax `x |> rhs` stands for: rhs(x) for a function name, f(x, a)
+/// for a call f(a), the body with x in place of `_` when `_` appears, and
+/// the body of a one-parameter lambda with x for the parameter.
+fn Parser::pipe_into(self : Parser, x : Ast, rhs : Ast) -> Ast raise LangError {
+  // `_` in rhs: a local variable holding x.
+  if count_placeholders(rhs) > 0 {
+    return ABlock([("_", x)], rhs)
+  }
+  match rhs {
+    AIdent(f) => ACall(f, [x])
+    ACall(f, args) => ACall(f, [x, ..args])
+    ALambda([p], body) => ABlock([(p, x)], body)
+    ALambda(_, _) =>
+      raise self.fail("only a function of one argument can take a piped value")
+    _ =>
+      raise self.fail(
+        "the right side of |> must be a function, a call, or an expression in _",
+      )
+  }
 }
 
 ///|
@@ -471,7 +587,11 @@ fn Parser::parse_power(self : Parser) -> Ast raise LangError {
 
 ///|
 fn Parser::parse_postfix(self : Parser) -> Ast raise LangError {
+  let first_in_pipe = self.pipe_rhs
+  self.pipe_rhs = false
   let mut e = self.parse_primary()
+  // `_.f` in a pipe is f of the piped value.
+  let methods = !first_in_pipe || e is AIdent("_")
   for ;; {
     if self.is_op("!") && !(self.peek_at(1) == TOp("=")) {
       self.advance() |> ignore
@@ -479,6 +599,8 @@ fn Parser::parse_postfix(self : Parser) -> Ast raise LangError {
     } else if self.is_op("'") {
       self.advance() |> ignore
       e = APostfix("'", e)
+    } else if self.is_op(".") && methods {
+      e = self.parse_method(e)
     } else if self.is_op("[") {
       self.advance() |> ignore
       let mut idx = self.parse_expr()
@@ -499,6 +621,27 @@ fn Parser::parse_postfix(self : Parser) -> Ast raise LangError {
     }
   }
   e
+}
+
+///|
+/// `.f(a)` or `.f` after `e`: f(e, a) or f(e).
+fn Parser::parse_method(self : Parser, e : Ast) -> Ast raise LangError {
+  self.advance() |> ignore
+  let id_tok = self.toks[self.pos]
+  guard self.advance() is TIdent(name) else {
+    self.pos -= 1
+    raise self.fail("expected a function name after '.'")
+  }
+  let paren = self.toks[self.pos]
+  let adjacent = paren.line == id_tok.line &&
+    paren.col == id_tok.col + name.to_array().length()
+  let call = if self.is_op("(") && adjacent {
+    self.advance() |> ignore
+    ACall(name, self.parse_args(")"))
+  } else {
+    AIdent(name)
+  }
+  self.pipe_into(e, call)
 }
 
 ///|
@@ -583,8 +726,61 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
       self.advance() |> ignore
       AList(self.parse_args("]"))
     }
+    TOp("{") => self.parse_block()
     TEof => raise self.fail("unexpected end of input")
     TNewline => raise self.fail("unexpected end of line")
     TOp(op) => raise self.fail("unexpected '\{op}'")
+  }
+}
+
+///|
+/// { stmt; …; result }, with statements on separate lines or separated by
+/// `;`. Assignments are local to the block; `g(t) = …` defines a local
+/// function. The value is that of the last statement.
+fn Parser::parse_block(self : Parser) -> Ast raise LangError {
+  self.expect("{")
+  let items : Array[(String, Ast)] = []
+  let mut last : Ast? = None
+  for ;; {
+    while self.peek() == TNewline || self.is_op(";") {
+      self.advance() |> ignore
+    }
+    if self.is_op("}") {
+      self.advance() |> ignore
+      break
+    }
+    if self.peek() == TEof {
+      raise self.fail("expected '}' to close the block")
+    }
+    if last is Some(e) {
+      items.push(("", e))
+      last = None
+    }
+    let bind = fn(name : String, rhs : Ast) raise LangError {
+      if constant(name) is Some(_) {
+        raise self.fail("cannot assign to the constant '\{name}'")
+      }
+      items.push((name, rhs))
+    }
+    match self.parse_statement() {
+      Assign(name, rhs) => bind(name, rhs)
+      FnDef(name, params, body) => bind(name, ALambda(params, body))
+      ExprStmt(e) => last = Some(e)
+    }
+    if self.peek() == TEof {
+      raise self.fail("expected '}' to close the block")
+    }
+    if !(self.peek() == TNewline || self.is_op(";") || self.is_op("}")) {
+      raise self.fail("expected a new line, ';' or '}'")
+    }
+  }
+  match last {
+    Some(e) => ABlock(items, e)
+    // A block that ends with an assignment has the value assigned.
+    None =>
+      match items.last() {
+        Some((name, _)) => ABlock(items, AIdent(name))
+        None => raise self.fail("empty block")
+      }
   }
 }

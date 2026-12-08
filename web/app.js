@@ -299,7 +299,7 @@ const BUILTINS = new Set(docFor.keys());
 const TYPE_DOCS = new Map(JSON.parse(K.kernel_doc_types()));
 const baseTypes = (t) => (!t ? [] : TYPE_DOCS.has(t) ? [t] : t.split(' | '));
 const CONSTANTS = new Set(FN_DOCS.filter((d) => d.group === 'Constants').flatMap((d) => [d.name, ...d.aliases]));
-const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|==|!=|<=|>=|\*\*|[-+*/^=<>!'(),;[\]])/g;
+const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+(?:\.(?![A-Za-z_Ͱ-Ͽ.])\d*)?(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|\|>|==|!=|<=|>=|\*\*|\.\.|[-+*/^=<>!'(),;[\]{}.])/g;
 
 /** Highlighted HTML of `src`, with a caret marker and an error mark if given. */
 function highlight(src, caret = -1, err = -1) {
@@ -322,7 +322,9 @@ function highlight(src, caret = -1, err = -1) {
     else if (m[3]) cls = 'tk-number';
     else if (m[4]) {
       const after = src.slice(m.index + m[0].length).match(/^\s*\(/);
-      cls = CONSTANTS.has(m[4]) ? 'tk-const' : BUILTINS.has(m[4]) && after ? 'tk-builtin' : after ? 'tk-fn' : 'tk-ident';
+      // A name after a dot is a method call: xs.sort, xs.map(f).
+      if (src[m.index - 1] === '.') cls = BUILTINS.has(m[4]) ? 'tk-builtin' : 'tk-fn';
+      else cls = CONSTANTS.has(m[4]) ? 'tk-const' : BUILTINS.has(m[4]) && after ? 'tk-builtin' : after ? 'tk-fn' : 'tk-ident';
     } else if (m[5]) cls = 'tk-op';
     emit(m[0], cls);
   }

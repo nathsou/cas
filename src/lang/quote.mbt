@@ -28,5 +28,24 @@ pub fn quote_ast(a : Ast) -> Expr {
     AIndex(x, i) => Fn("index", [quote_ast(x), quote_ast(i)])
     ALambda(ps, body) =>
       Fn("Lambda", [List(ps.map(p => Expr::Sym(p))), quote_ast(body)])
+    ABlock(items, result) => quote_block(items, result, quote_ast)
   }
+}
+
+///|
+/// A block as the expression it comes to: its local values substituted
+/// into its result, in order.
+pub fn quote_block(
+  items : Array[(String, Ast)],
+  result : Ast,
+  quote : (Ast) -> Expr,
+) -> Expr {
+  let m : Map[String, Expr] = Map([])
+  for item in items {
+    let v = @expr.subs_map(quote(item.1), m)
+    if item.0 != "" {
+      m[item.0] = v
+    }
+  }
+  @expr.subs_map(quote(result), m)
 }

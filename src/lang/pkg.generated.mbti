@@ -32,6 +32,8 @@ pub fn parse_program(String) -> Array[Stmt] raise LangError
 
 pub fn quote_ast(Ast) -> @expr.Expr
 
+pub fn quote_block(Array[(String, Ast)], Ast, (Ast) -> @expr.Expr) -> @expr.Expr
+
 pub fn slice_list(Array[@expr.Expr], Int32, Int32) -> Array[@expr.Expr] raise EvalError
 
 pub fn tokenize(String) -> Array[Token] raise LangError
@@ -62,6 +64,7 @@ pub(all) enum Ast {
   APostfix(String, Ast)
   AIndex(Ast, Ast)
   ALambda(Array[String], Ast)
+  ABlock(Array[(String, Ast)], Ast)
 }
 
 type CompiledFn

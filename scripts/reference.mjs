@@ -4,7 +4,7 @@
 //
 //   node scripts/reference.mjs             check
 //   node scripts/reference.mjs --update    rewrite the recorded outputs
-//   node scripts/reference.mjs diff solve  only the pages named
+//   node scripts/reference.mjs diff solve  only the pages (or topics) named
 //
 // KERNEL=web/kernel-wasm.js checks against the WebAssembly build.
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -56,7 +56,7 @@ for (const { t, src, topic } of topics) {
     ...topic.pages.flatMap((p) => p.body.filter((n) => n.kind === 'example').map((n) => [p, n])),
   ];
   for (const [p, block] of blocks) {
-    if (only.size && !(p && only.has(p.name))) continue;
+    if (only.size && !only.has(t) && !(p && only.has(p.name))) continue;
     K.kernel_reset();
     const t0 = performance.now();
     const items = block.items.map((it) => {
@@ -84,7 +84,7 @@ for (const { t, src, topic } of topics) {
       const items = actual.get(i + 1);
       let j = i + 1;
       while (j < lines.length && !lines[j].startsWith('```')) j++;
-      if (items) for (const it of items) out.push(`> ${it.input}`, ...it.output);
+      if (items) for (const it of items) out.push(...it.input.split('\n').map((l, k) => (k ? '| ' : '> ') + l), ...it.output);
       else out.push(...lines.slice(i + 1, j));
       out.push(lines[j]);
       i = j;

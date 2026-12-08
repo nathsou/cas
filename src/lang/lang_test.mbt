@@ -207,3 +207,47 @@ test "number theory" {
     ),
   )
 }
+
+///|
+test "blocks and pipes" {
+  inspect(
+    run(
+      #|f(x) = {
+      #|  a = x^2
+      #|  b = a + 1
+      #|  a b
+      #|}
+      #|f(3)
+      #|n = 5
+      #|m = { n = n + 1; 2n }
+      #|n
+      #|h(n) = { go(k, acc) = if(k == 0, acc, go(k - 1, k acc)); go(n, 1) }
+      #|h(10)
+      #|x^2 - 1 |> factor
+      #|[1, 2, 3] |> map(t -> t^2) |> sum
+      #|x^3 |> diff(_, x)
+      #|range(10).select(isprime).sum
+      #|p = range(4)
+      #|  |> map(t -> 2t)
+      #|  .reverse
+      #|2.5.floor
+    ),
+    content=(
+      #|f(x) := x^2*(x^2 + 1)
+      #|90
+      #|n := 5
+      #|m := 12
+      #|5
+      #|h(n) := go(n, 1)
+      #|3628800
+      #|(x - 1)*(x + 1)
+      #|14
+      #|3*x^2
+      #|17
+      #|p := [8, 6, 4, 2]
+      #|2
+    ),
+  )
+  let s = @lang.analyze("y = { a = 2; a b }") catch { _ => ([], []) }
+  inspect(s, content="([y], [b])")
+}

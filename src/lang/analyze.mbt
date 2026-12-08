@@ -55,6 +55,16 @@ fn collect_uses(a : Ast, bound : Array[String], out : Array[String]) -> Unit {
       inner.push_iter(ps.iter())
       collect_uses(body, inner, out)
     }
+    ABlock(items, result) => {
+      let inner = bound.copy()
+      for item in items {
+        collect_uses(item.1, inner, out)
+        if item.0 != "" {
+          inner.push(item.0)
+        }
+      }
+      collect_uses(result, inner, out)
+    }
   }
 }
 

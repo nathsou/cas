@@ -242,6 +242,16 @@ fn Session::eval_other(
       index_value(v, self.eval(i, env))
     }
     ALambda(params, body) => self.make_lambda(ast, params, body, env)
+    ABlock(items, result) => {
+      let inner = env.copy()
+      for item in items {
+        let v = self.eval(item.1, inner)
+        if item.0 != "" {
+          inner[item.0] = self.tie_local(item.0, v)
+        }
+      }
+      self.eval(result, inner)
+    }
     ABin(op, a, b) => self.eval_bin(op, a, b, env)
     ACall(name, args) => self.call(name, args, env)
   }
@@ -549,6 +559,42 @@ fn Session::make_lambda(
 }
 
 ///|
+/// A local function that calls itself, as `go` in
+/// `{ go(k) = if(k == 0, 1, k go(k - 1)); go(5) }`: when the lambda bound to
+/// `name` uses that name, its closure refers to the lambda itself (by a
+/// marker that `closure_of` replaces with the lambda when it runs).
+fn Session::tie_local(self : Session, name : String, v : Expr) -> Expr {
+  guard v is Fn("Lambda", [ps, shown, Fn("closure", [id, .. caps])]) &&
+    self.lambdas.get(id.as_int().unwrap_or(-1)) is Some(code) &&
+    code.captures.contains(name) &&
+    !code.params.contains(name) else {
+    return v
+  }
+  let out = [id]
+  for i = 0; i + 1 < caps.length(); i = i + 2 {
+    if caps[i] != Str(name) {
+      out.push(caps[i])
+      out.push(caps[i + 1])
+    }
+  }
+  out.push(Str(name))
+  out.push(Fn("self", []))
+  Fn("Lambda", [ps, shown, Fn("closure", out)])
+}
+
+///|
+/// A call to a lambda, shown symbolically: the lambda's body with the
+/// arguments in place, except for a local function that calls itself, whose
+/// call stays a call.
+fn shown_call(name : String, f : Expr, vals : Array[Expr]) -> Expr raise EvalError {
+  if f is Fn("Lambda", [_, _, Fn("closure", caps)]) &&
+    caps.contains(Fn("self", [])) {
+    return Fn(name, vals)
+  }
+  apply_lambda(f, vals)
+}
+
+///|
 /// Applies a lambda by substituting the arguments into its symbolic body.
 /// Lambdas made by the evaluator run their code instead (`Session::apply`).
 pub fn apply_lambda(lam : Expr, args : Array[Expr]) -> Expr raise EvalError {
@@ -708,12 +754,12 @@ fn Session::step(self : Session, call : Tail) -> Tail raise EvalError {
           "\{fname} expects \{cf.nparams} argument(s), got \{vals.length()}",
         )
       }
-      self.exec_tail(cf.body, vals, cf)
+      self.exec_tail(cf.body, frame_for(vals, cf), cf)
     }
     CallLambda(Sym(fname), vals) => CallFn(fname, vals)
     CallLambda(f, vals) =>
       match self.closure_of(f, vals) {
-        Some((cf, frame)) => self.exec_tail(cf.body, frame, cf)
+        Some((cf, frame)) => self.exec_tail(cf.body, frame_for(frame, cf), cf)
         None => Done(apply_lambda(f, vals))
       }
   }
@@ -739,7 +785,8 @@ fn Session::closure_of(
   // The frame: the arguments, then the captured values.
   let frame = vals.copy()
   for i = 1; i < captured.length(); i = i + 2 {
-    frame.push(captured[i])
+    // A local function's reference to itself (see `tie_local`).
+    frame.push(if captured[i] is Fn("self", []) { f } else { captured[i] })
   }
   // Most lambdas always capture the same names: try the last variant used
   // before building a key.
@@ -800,7 +847,9 @@ fn Session::call(
   args : Array[Ast],
   env : Map[String, Expr],
 ) -> Expr raise EvalError {
-  if self.funcs.contains(name) {
+  // A local variable (a parameter, or a block's local function) comes
+  // before a function of the same name.
+  if self.funcs.contains(name) && !env.contains(name) {
     if name == "if" || !self.quote_user {
       return self.invoke(name, None, self.eval_args(args, env))
     }
@@ -846,7 +895,7 @@ fn Session::call_other(
       let vals = self.eval_args(args, env)
       if f is Fn("Lambda", [_, _, Fn("closure", _)]) && self.quote_user {
         // Shown symbolically, as with calls to your functions.
-        return apply_lambda(f, vals)
+        return shown_call(name, f, vals)
       }
       return self.invoke(name, Some(f), vals)
     }

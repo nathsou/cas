@@ -25,9 +25,13 @@ priv enum Code {
   KCall(String, Array[Code])
   // A call through a parameter that holds a function: f(acc, x).
   KCallSlot(Int32, String, Array[Code])
+  // A block: its local values, each stored in its slot (or dropped, for
+  // -1), then its result.
+  KBlock(Array[(Int32, String, Code)], Code)
   // Anything else (lambdas, builtins that take their arguments
-  // unevaluated) goes through the interpreter, with the slots as variables.
-  KAst(Ast)
+  // unevaluated) goes through the interpreter, with the variables in scope
+  // (name and slot).
+  KAst(Ast, Array[(String, Int32)])
 }
 
 ///|
@@ -35,6 +39,8 @@ priv enum Code {
 struct CompiledFn {
   slots : Array[String]
   nparams : Int32
+  // Size of the frame: the slots, then the local variables of blocks.
+  nframe : Int32
   body : Code
 }
 
@@ -54,15 +60,17 @@ fn compile_fn(
   body : Ast,
 ) -> CompiledFn {
   let slots = params + extra
-  { slots, nparams: params.length(), body: compile_code(body, slots), }
+  let next = Ref(slots.length())
+  let body = compile_code(body, slots.mapi((i, n) => (n, i)), next)
+  { slots, nparams: params.length(), nframe: next.val, body }
 }
 
 ///|
-fn slot_of(slots : Array[String], name : String) -> Int32? {
+fn slot_of(scope : Array[(String, Int32)], name : String) -> Int32? {
   // The last binding wins, as with a map built in order.
-  for i = slots.length() - 1; i >= 0; i = i - 1 {
-    if slots[i] == name {
-      return Some(i)
+  for i = scope.length() - 1; i >= 0; i = i - 1 {
+    if scope[i].0 == name {
+      return Some(scope[i].1)
     }
   }
   None
@@ -92,10 +100,14 @@ fn is_calculus_name(name : String) -> Bool {
 }
 
 ///|
-fn compile_code(ast : Ast, slots : Array[String]) -> Code {
-  let go = a => compile_code(a, slots)
+fn compile_code(
+  ast : Ast,
+  slots : Array[(String, Int32)],
+  next : Ref[Int32],
+) -> Code {
+  let go = a => compile_code(a, slots, next)
   match ast {
-    ANum(s) => KConst(num_literal(s)) catch { _ => KAst(ast) }
+    ANum(s) => KConst(num_literal(s)) catch { _ => KAst(ast, slots) }
     AStr(s) => KConst(Str(s))
     AIdent(name) =>
       match slot_of(slots, name) {
@@ -114,7 +126,7 @@ fn compile_code(ast : Ast, slots : Array[String]) -> Code {
     APostfix(op, a) => KPostfix(op, go(a))
     ACall("if", [c, a]) => KIf(go(c), go(a), None)
     ACall("if", [c, a, b]) => KIf(go(c), go(a), Some(go(b)))
-    ACall("if", _) => KAst(ast)
+    ACall("if", _) => KAst(ast, slots)
     ACall(name, args) =>
       match slot_of(slots, name) {
         Some(i) => KCallSlot(i, name, args.map(go))
@@ -124,12 +136,28 @@ fn compile_code(ast : Ast, slots : Array[String]) -> Code {
             is_calculus_name(name) &&
             args[1] is AIdent(v) &&
             slot_of(slots, v) is Some(_)) {
-            KAst(ast)
+            KAst(ast, slots)
           } else {
             KCall(name, args.map(go))
           }
       }
-    ALambda(_, _) => KAst(ast)
+    ALambda(_, _) => KAst(ast, slots)
+    ABlock(items, result) => {
+      let scope = slots.copy()
+      let out : Array[(Int32, String, Code)] = []
+      for item in items {
+        let code = compile_code(item.1, scope, next)
+        if item.0 == "" {
+          out.push((-1, "", code))
+        } else {
+          let i = next.val
+          next.val += 1
+          scope.push((item.0, i))
+          out.push((i, item.0, code))
+        }
+      }
+      KBlock(out, compile_code(result, scope, next))
+    }
   }
 }
 
@@ -200,19 +228,56 @@ fn Session::exec_other(
       let vals = self.exec_args(args, frame, f)
       self.call_value(frame[i], name, vals)
     }
-    KAst(ast) => self.eval(ast, frame_env(frame, f))
+    KBlock(items, result) => {
+      self.exec_locals(items, frame, f)
+      self.exec(result, frame, f)
+    }
+    KAst(ast, scope) => self.eval(ast, frame_env(frame, scope))
     _ => self.exec(code, frame, f)
   }
 }
 
 ///|
-/// The slots as a map of variables, for the interpreter.
-fn frame_env(frame : Array[Expr], f : CompiledFn) -> Map[String, Expr] {
+/// Stores the local values of a block in their slots.
+fn Session::exec_locals(
+  self : Session,
+  items : Array[(Int32, String, Code)],
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Unit raise EvalError {
+  for item in items {
+    let v = self.exec(item.2, frame, f)
+    if item.0 >= 0 {
+      frame[item.0] = self.tie_local(item.1, v)
+    }
+  }
+}
+
+///|
+/// The variables in scope as a map, for the interpreter.
+fn frame_env(
+  frame : Array[Expr],
+  scope : Array[(String, Int32)],
+) -> Map[String, Expr] {
   let env : Map[String, Expr] = Map([])
-  for i, n in f.slots {
-    env[n] = frame[i]
+  for item in scope {
+    env[item.0] = frame[item.1]
   }
   env
+}
+
+///|
+/// The frame a compiled body runs on: the values given, with room for the
+/// local variables of its blocks.
+fn frame_for(vals : Array[Expr], f : CompiledFn) -> Array[Expr] {
+  if f.nframe <= vals.length() {
+    return vals
+  }
+  let frame = vals.copy()
+  while frame.length() < f.nframe {
+    frame.push(@expr.zero)
+  }
+  frame
 }
 
 ///|
@@ -266,7 +331,7 @@ fn Session::exec_call(
   match self.callee(name, Map([])) {
     Some(g) =>
       if g is Fn("Lambda", [_, _, Fn("closure", _)]) && self.quote_user {
-        apply_lambda(g, vals)
+        shown_call(name, g, vals)
       } else {
         self.invoke(name, Some(g), vals)
       }
@@ -286,7 +351,7 @@ fn Session::call_value(
   match v {
     Fn("Lambda", _) =>
       if v is Fn("Lambda", [_, _, Fn("closure", _)]) && self.quote_user {
-        apply_lambda(v, vals)
+        shown_call(name, v, vals)
       } else {
         self.invoke(name, Some(v), vals)
       }
@@ -307,11 +372,20 @@ fn Session::exec_tail(
   f : CompiledFn,
 ) -> Tail raise EvalError {
   let mut code = code
-  // The branches of an if are in tail position too.
-  while code is KIf(c, a, b) {
-    match self.exec_branch(c, a, b, frame, f) {
-      Ok(branch) => code = branch
-      Err(v) => return Done(v)
+  // The branches of an if, and the result of a block, are in tail position
+  // too.
+  for ;; {
+    match code {
+      KIf(c, a, b) =>
+        match self.exec_branch(c, a, b, frame, f) {
+          Ok(branch) => code = branch
+          Err(v) => return Done(v)
+        }
+      KBlock(items, result) => {
+        self.exec_locals(items, frame, f)
+        code = result
+      }
+      _ => break
     }
   }
   if self.quote_user {
