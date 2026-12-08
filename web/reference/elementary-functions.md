@@ -1110,7 +1110,7 @@ gamma(1/3)
 ```
 
 ### See also
-factorial, binomial, erf
+factorial, binomial, erf, beta, digamma
 
 ## erf
 

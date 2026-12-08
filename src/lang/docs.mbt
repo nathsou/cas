@@ -278,6 +278,24 @@ let doc_source : String =
   #|binomial_distribution(n: integer, p: expr) | The number of successes in n trials of probability p. | pdf(binomial_distribution(10, 1/2), 5) |
   #|pdf(d: distribution, x: expr) | The probability density, or for a discrete distribution the probability of x. | pdf(normal(0, 1), x) | pmf
   #|cdf(d: distribution, x: expr) | The probability of a value at most x. | cdf(poisson(2), 3) |
+  #|# Special functions
+  #|erfc(x: expr) | Complementary error function 1 - erf(x). | erfc(x) |
+  #|zeta(s: expr) | Riemann zeta function. | zeta(4) |
+  #|digamma(x: expr) | Digamma function ψ(x) = Γ'(x)/Γ(x). | digamma(1) | psi
+  #|polygamma(n: integer, x: expr) | The n-th derivative of the digamma function. | polygamma(1, 1) |
+  #|beta(a: expr, b: expr) | Beta function Γ(a)Γ(b)/Γ(a + b). | beta(1/2, 1/2) |
+  #|lambertw(x: expr) | Lambert W function: the w >= -1 with w e^w = x. | lambertw(2 exp(2)) | productlog
+  #|Si(x: expr) | Sine integral, the integral of sin(t)/t from 0 to x. | Si(oo) | sin_integral
+  #|Ci(x: expr) | Cosine integral. | N(Ci(1)) | cos_integral
+  #|Ei(x: expr) | Exponential integral, the principal value of the integral of e^t/t up to x. | integrate(exp(x)/x, x) | exp_integral, expint
+  #|li(x: expr) | Logarithmic integral, the principal value of the integral of 1/log(t) from 0 to x. | N(li(10^6)) | log_integral, logint
+  #|elliptic_k(m: expr) | Complete elliptic integral of the first kind K(m). | N(elliptic_k(1/2)) | ellipk
+  #|elliptic_e(m: expr) | Complete elliptic integral of the second kind E(m). | N(elliptic_e(1/2)) | ellipe
+  #|besselj(nu: expr, x: expr) | Bessel function of the first kind J_ν(x). | besselj(1/2, x) |
+  #|bessely(nu: expr, x: expr) | Bessel function of the second kind Y_ν(x). | N(bessely(0, 1)) |
+  #|besseli(nu: expr, x: expr) | Modified Bessel function of the first kind I_ν(x). | N(besseli(0, 1)) |
+  #|besselk(nu: expr, x: expr) | Modified Bessel function of the second kind K_ν(x). | N(besselk(0, 1)) |
+  #|bernoulli(n: integer) | Bernoulli number B_n, with B_1 = -1/2. | bernoulli(10) |
   #|# Plots
   #|plot(f: expr | list, x: symbol, a?: number, b?: number) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
   #|listplot(points: list) | Plot a list of values, or of [x, y] pairs. | listplot(primes(100)) | scatter
@@ -298,6 +316,7 @@ let doc_source : String =
   #|# Constants
   #|pi | π = 3.14159… | N(pi) | Pi, π
   #|E | Euler's number e = 2.71828… | N(E) | e
+  #|euler_gamma | Euler's constant γ = 0.57721… | N(euler_gamma) | EulerGamma
   #|I | Imaginary unit, I^2 = -1. | I^2 | i
   #|oo | Infinity. | limit(1/x, x, oo) | inf, infinity, ∞
   #|true | Boolean true. | 3 > 2 |
@@ -479,7 +498,7 @@ let variable_like : Array[String] = [
   "derivative", "D", "N", "project", "analytic", "cis", "numeric", "table", "filter",
   "chinese", "eye", "root", "count", "counts", "position", "elem", "member",
   "mean", "average", "median", "mode", "var", "std", "cov", "corr", "fit", "normal",
-  "uniform",
+  "uniform", "beta", "zeta", "psi", "li",
 ]
 
 ///|

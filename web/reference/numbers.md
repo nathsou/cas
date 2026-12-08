@@ -27,7 +27,7 @@ Rounding to integers is done by `floor`, `ceil`, `round` and `trunc` (see Elemen
 - Every exact number in *e* is replaced by a float: rationals, constants such as $\pi$ and $e$, and functions of numbers (`sqrt(2)`, `sin(1)`, `gamma(1/3)`). Complex values are given as $a + bi$.
 - Symbols stay: `N(x + 1/3)` is $x + 0.333\ldots$; integer exponents stay exact.
 - Without *d*, the precision is that of IEEE doubles, about 15 significant digits. Values beyond about $1.8\times 10^{308}$ overflow to `oo`.
-- With *d* (from 1 to 100000), the value is computed in decimal arithmetic at increasing working precision until two precisions agree on more than *d* digits, so every digit shown is correct, apart from the rounding of the last one. Rationals, $\pi$, $e$, powers, roots, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, `abs` and `atan2` are available; other functions, such as `gamma`, give an error.
+- With *d* (from 1 to 100000), the value is computed in decimal arithmetic at increasing working precision until two precisions agree on more than *d* digits, so every digit shown is correct, apart from the rounding of the last one. Rationals, $\pi$, $e$, powers, roots, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, `abs` and `atan2` are available, and so are `gamma`, `erf` and the special functions (`zeta`, `besselj`, `lambertw`, …) at real arguments, and the constant `euler_gamma`.
 - A high-precision number keeps its precision in later arithmetic: `N(pi, 30)^2` is computed to 30 digits. Combined with a float, it becomes a float. `floor`, `ceil`, `round` and `trunc` of it give exact integers, as long as the digits before the point are all known. Comparisons decide by value.
 - A value that is 0 to every precision tried is given as 0.
 - Threads over lists and equations.
@@ -134,10 +134,12 @@ Floats are contagious: a float in a sum or product turns the exact numbers next 
 0.746824132812427
 ```
 #### Possible issues
-Not every function is available at high precision:
+Special functions take only real values at high precision:
 ```
-> N(gamma(1/3), 20)
-Error: N: gamma is not available at high precision
+> N(gamma(1 + I), 20)
+Error: N: gamma(1 + I) is complex; at high precision, only elementary functions take complex values. N without digits gives it as a double
+> N(gamma(1 + I))
+0.498015668118356 - 0.154949828301811*I
 ```
 A float limits the precision of what it touches:
 ```

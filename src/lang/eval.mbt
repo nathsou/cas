@@ -98,6 +98,7 @@ fn constant(name : String) -> Expr? {
   match name {
     "pi" | "Pi" | "π" => Some(@expr.pi)
     "e" | "E" => Some(@expr.e_const)
+    "euler_gamma" | "EulerGamma" => Some(Const("euler_gamma"))
     "I" | "i" => Some(@expr.imag)
     "oo" | "inf" | "infinity" | "∞" => Some(@expr.infinity)
     "true" => Some(Bool(true))

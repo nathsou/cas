@@ -250,6 +250,7 @@ pub fn compile_complex(e : Expr, zvar : String) -> (Cpx) -> Cpx {
     }
     Const("pi") => _ => cx(pi_double, 0.0)
     Const("E") => _ => cx(e_double, 0.0)
+    Const("euler_gamma") => _ => cx(euler_gamma_double, 0.0)
     Const("I") => _ => ci
     Sym(s) => if s == zvar { z => z } else { _ => cnan }
     Add(ts) => {

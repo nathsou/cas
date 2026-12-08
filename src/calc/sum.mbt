@@ -151,14 +151,11 @@ fn geometric(f : Expr, k : String) -> (Expr, Expr)? {
 ///|
 /// zeta(p) for p = 2, 4, 6, 8: a rational multiple of pi^p.
 fn zeta_even(p : Int) -> Expr? {
-  let c = match p {
-    2 => Expr::rat(1, 6)
-    4 => Expr::rat(1, 90)
-    6 => Expr::rat(1, 945)
-    8 => Expr::rat(1, 9450)
-    _ => return None
+  if p >= 2 {
+    Some(@expr.func("zeta", [ex_int(p)]))
+  } else {
+    None
   }
-  Some(@expr.mul([c, @expr.pow(@expr.pi, ex_int(p))]))
 }
 
 ///|
@@ -280,22 +277,7 @@ fn infinite_sum(f : Expr, k : String, a : Expr) -> Expr? {
       Pow(Sym(s), Num(q)) if s == k && q.is_integer() =>
         match q.to_int() {
           Some(-1) => return Some(@expr.infinity)
-          Some(-2) =>
-            return Some(
-              @expr.mul([Expr::rat(1, 6), @expr.pow(@expr.pi, ex_int(2))]),
-            )
-          Some(-4) =>
-            return Some(
-              @expr.mul([Expr::rat(1, 90), @expr.pow(@expr.pi, ex_int(4))]),
-            )
-          Some(-6) =>
-            return Some(
-              @expr.mul([Expr::rat(1, 945), @expr.pow(@expr.pi, ex_int(6))]),
-            )
-          Some(-8) =>
-            return Some(
-              @expr.mul([Expr::rat(1, 9450), @expr.pow(@expr.pi, ex_int(8))]),
-            )
+          Some(n) if n <= -2 => return Some(@expr.func("zeta", [ex_int(-n)]))
           _ => ()
         }
       _ => ()

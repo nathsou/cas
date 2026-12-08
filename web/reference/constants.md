@@ -89,6 +89,42 @@ e
 ### See also
 exp, log, pi
 
+## euler_gamma
+
+`euler_gamma` is Euler's constant $\gamma = 0.57721\ldots$, the limit of $1 + \frac12 + \cdots + \frac1n - \log n$.
+
+### Details
+- It is printed `euler_gamma` and shown as $\gamma$. `EulerGamma` is an alias.
+- It appears in values of the digamma function, and in the expansions of the exponential, cosine and logarithmic integrals and of the Bessel functions of the second kind.
+- `N(euler_gamma, d)` computes it to *d* digits by the Brent–McMillan algorithm.
+
+### Examples
+#### Basic examples
+```
+> N(euler_gamma)
+0.577215664901533
+> N(euler_gamma, 40)
+0.5772156649015328606065120900824024310422
+```
+#### Scope
+```
+> digamma(1)
+-euler_gamma
+> polygamma(0, 4)
+11/6 - euler_gamma
+```
+#### Applications
+The harmonic numbers grow like $\log n + \gamma$:
+```
+> N(harmonic(1000) - log(1000))
+0.577715581568208
+> N(harmonic(1000) - log(1000) - euler_gamma)
+0.00049991666667548
+```
+
+### See also
+digamma, harmonic, Ei, E
+
 ## I
 
 `I` is the imaginary unit $i$, with $i^2 = -1$.

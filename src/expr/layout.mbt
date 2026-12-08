@@ -192,6 +192,17 @@ fn lay(e : Expr, ctx : Int32) -> Box {
     Fn("index", [a, Fn("span", [lo, hi])]) =>
       SubSup(lay(a, prec_atom), Some(Row([lay(lo, 0), Op(".."), lay(hi, 0)])), None)
     Fn("index", [a, i]) => SubSup(lay(a, prec_atom), Some(lay(i, 0)), None)
+    Fn(("besselj" | "bessely" | "besseli" | "besselk") as name, [nu, x]) => {
+      let letter = match name {
+        "besselj" => "J"
+        "bessely" => "Y"
+        "besseli" => "I"
+        _ => "K"
+      }
+      Row([SubSup(FnName(letter), Some(lay(nu, 0)), None), Paren(lay(x, 0))])
+    }
+    Fn("polygamma", [n, x]) =>
+      Row([SubSup(FnName("digamma"), None, Some(Paren(lay(n, 0)))), Paren(lay(x, 0))])
     Fn(name, args) => {
       let items : Array[Box] = []
       for i, a in args {
@@ -313,6 +324,16 @@ fn latex_ident(s : String) -> String {
 
 ///|
 fn latex_fn_name(s : String) -> String {
+  match s {
+    "gamma" => return "\\Gamma"
+    "zeta" => return "\\zeta"
+    "digamma" => return "\\psi"
+    "beta" => return "\\mathrm{B}"
+    "lambertw" => return "W"
+    "elliptic_k" => return "K"
+    "elliptic_e" => return "E"
+    _ => ()
+  }
   let mapped = match s {
     "asin" => "arcsin"
     "acos" => "arccos"
@@ -345,6 +366,7 @@ fn latex_box(b : Box, sb : StringBuilder) -> Unit {
         match c {
           "pi" => "\\pi"
           "E" => "e"
+          "euler_gamma" => "\\gamma"
           "I" => "i"
           "oo" => "\\infty"
           "zoo" => "\\tilde{\\infty}"
@@ -537,6 +559,7 @@ fn mathml_box(b : Box, sb : StringBuilder) -> Unit {
         match c {
           "pi" => "<mi>π</mi>"
           "E" => "<mi mathvariant=\"normal\">e</mi>"
+          "euler_gamma" => "<mi>γ</mi>"
           "I" => "<mi mathvariant=\"normal\">i</mi>"
           "oo" => "<mi>∞</mi>"
           "zoo" => "<mover><mi>∞</mi><mo>~</mo></mover>"
@@ -552,6 +575,13 @@ fn mathml_box(b : Box, sb : StringBuilder) -> Unit {
             "asin" => "arcsin"
             "acos" => "arccos"
             "atan" => "arctan"
+            "gamma" => "Γ"
+            "zeta" => "ζ"
+            "digamma" => "ψ"
+            "beta" => "B"
+            "lambertw" => "W"
+            "elliptic_k" => "K"
+            "elliptic_e" => "E"
             _ => s
           },
         ) +

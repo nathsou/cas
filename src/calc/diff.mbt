@@ -82,6 +82,36 @@ pub fn diff(e : Expr, x : String) -> Expr {
         r2,
       )
     }
+    Fn("polygamma", [n, u]) if !@expr.has_symbol(n, x) =>
+      @expr.mul([
+        @expr.func("polygamma", [@expr.add([n, @expr.one]), u]),
+        diff(u, x),
+      ])
+    Fn(("besselj" | "bessely" | "besseli" | "besselk") as name, [nu, u]) if !@expr.has_symbol(
+        nu, x,
+      ) => {
+      // J' = (J_(ν-1) - J_(ν+1))/2, the same for Y; I' = (I_(ν-1) + I_(ν+1))/2;
+      // K' = -(K_(ν-1) + K_(ν+1))/2.
+      let lo = @expr.func(name, [@expr.sub(nu, @expr.one), u])
+      let hi = @expr.func(name, [@expr.add([nu, @expr.one]), u])
+      let d = match name {
+        "besselj" | "bessely" => @expr.sub(lo, hi)
+        "besseli" => @expr.add([lo, hi])
+        _ => @expr.neg(@expr.add([lo, hi]))
+      }
+      @expr.mul([@expr.half, d, diff(u, x)])
+    }
+    Fn("beta", [p, q]) => {
+      // B(p, q) ((ψ(p) - ψ(p + q)) p' + (ψ(q) - ψ(p + q)) q')
+      let s = @expr.func("digamma", [@expr.add([p, q])])
+      @expr.mul([
+        e,
+        @expr.add([
+          @expr.mul([@expr.sub(@expr.func("digamma", [p]), s), diff(p, x)]),
+          @expr.mul([@expr.sub(@expr.func("digamma", [q]), s), diff(q, x)]),
+        ]),
+      ])
+    }
     Fn(_, args) =>
       if args.iter().any(a => @expr.has_symbol(a, x)) {
         Fn("Derivative", [e, Sym(x)])
@@ -126,6 +156,40 @@ fn fn_derivative(name : String, u : Expr) -> Expr? {
         @expr.exp(@expr.neg(sq)),
       ])
     "gamma" => @expr.mul([@expr.func("gamma", [u]), @expr.func("digamma", [u])])
+    "factorial" =>
+      @expr.mul([
+        @expr.func("factorial", [u]),
+        @expr.func("digamma", [@expr.add([u, one])]),
+      ])
+    "erfc" =>
+      @expr.mul([
+        ex_int(-2),
+        @expr.pow(@expr.pi, Expr::rat(-1, 2)),
+        @expr.exp(@expr.neg(sq)),
+      ])
+    "digamma" => @expr.func("polygamma", [one, u])
+    "lambertw" => {
+      let w = @expr.func("lambertw", [u])
+      @expr.div(w, @expr.mul([u, @expr.add([one, w])]))
+    }
+    "Si" => @expr.div(@expr.sin(u), u)
+    "Ci" => @expr.div(@expr.cos(u), u)
+    "Ei" => @expr.div(@expr.exp(u), u)
+    "li" => @expr.pow(@expr.log(u), @expr.minus_one)
+    "elliptic_k" => {
+      let k = @expr.func("elliptic_k", [u])
+      let e = @expr.func("elliptic_e", [u])
+      let um = @expr.sub(one, u)
+      @expr.div(
+        @expr.sub(e, @expr.mul([um, k])),
+        @expr.mul([ex_int(2), u, um]),
+      )
+    }
+    "elliptic_e" =>
+      @expr.div(
+        @expr.sub(@expr.func("elliptic_e", [u]), @expr.func("elliptic_k", [u])),
+        @expr.mul([ex_int(2), u]),
+      )
     _ => return None
   }
   Some(r)

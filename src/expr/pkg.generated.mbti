@@ -12,6 +12,8 @@ pub fn add(Array[Expr]) -> Expr
 
 pub fn add2(Expr, Expr) -> Expr
 
+pub fn bernoulli_number(Int32) -> @num.Rational
+
 pub fn bigfloat_to_double(@num.Integer, Int32) -> Double
 
 pub fn cexp(Cpx) -> Cpx
@@ -53,6 +55,8 @@ pub let e_const : Expr
 pub let e_double : Double
 
 pub fn erf_double(Double) -> Double
+
+pub let euler_gamma_double : Double
 
 pub fn evalf(Expr) -> Expr
 
@@ -125,6 +129,10 @@ pub fn settle_bigfloats(Expr) -> Expr raise BigFloatError
 pub fn sin(Expr) -> Expr
 
 pub fn size(Expr) -> Int32
+
+pub fn special_double(String, Array[Double]) -> Double
+
+pub let special_functions : Map[String, Int32]
 
 pub fn split_fraction(Expr) -> (Bool, Array[Expr], Array[Expr])
 

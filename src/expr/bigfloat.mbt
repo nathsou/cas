@@ -588,6 +588,7 @@ fn bf_eval(e : Expr, p : Int) -> BF raise BigFloatError {
     Float(x) => bf_from_double(x, p)
     Const("pi") => bf_pi(p)
     Const("E") => bf_exp(BF::int(1), p)
+    Const("euler_gamma") => bf_euler_gamma(p)
     Const(c) => raise BigFloatError("\{c} has no real value")
     Fn("bigfloat", [Num(m), Num(k)]) =>
       match k.to_int() {
@@ -699,7 +700,12 @@ fn bf_eval(e : Expr, p : Int) -> BF raise BigFloatError {
           let q = bf_div(bf_add(BF::int(1), x, w), bf_sub(BF::int(1), x, w), w)
           bf_div_int(bf_log(q, w), 2, p)
         }
-        _ => raise BigFloatError("\{name} is not available at high precision")
+        _ =>
+          match bf_special(name, [x], p) {
+            Some(v) => v
+            None =>
+              raise BigFloatError("\{name} is not available at high precision")
+          }
       }
     }
     Fn("log", [x, b]) => bf_div(bf_log(bf_eval(x, w), w), bf_log(bf_eval(b, w), w), p)
@@ -717,7 +723,13 @@ fn bf_eval(e : Expr, p : Int) -> BF raise BigFloatError {
         (if yv.sign() < 0 { bf_sub(a, pi, w) } else { bf_add(a, pi, w) }).norm(p)
       }
     }
-    Fn(name, _) => raise BigFloatError("\{name} is not available at high precision")
+    Fn(name, args) => {
+      let vs = args.map(a => bf_eval(a, w))
+      match bf_special(name, vs, p) {
+        Some(v) => v
+        None => raise BigFloatError("\{name} is not available at high precision")
+      }
+    }
     _ => raise BigFloatError("\{to_text(e)} is not a real number")
   }
 }
@@ -743,6 +755,9 @@ fn BF::round_digits(self : BF, d : Int) -> BF {
 
 ///|
 fn bf_to_expr(v : BF) -> Expr {
+  if v.m.is_zero() {
+    return Num(@num.Rational::zero())
+  }
   let f = Fn("bigfloat", [Num(@num.Rational::from_integer(v.m.abs())), Expr::int(v.e)])
   if v.m.is_neg() {
     Mul([Num(@num.Rational::from_int(-1)), f])

@@ -70,6 +70,7 @@ fn evalf_node(x : Expr) -> Expr {
       Num(r) => Float(r.to_double())
       Const("pi") => Float(pi_double)
       Const("E") => Float(e_double)
+      Const("euler_gamma") => Float(euler_gamma_double)
       Fn("bigfloat", [Num(m), Num(k)]) =>
         Float(bigfloat_to_double(m.num(), k.to_int().unwrap_or(0)))
       Fn(name, args) if args.iter().all(a => a is (Float(_) | Num(_))) =>
@@ -111,6 +112,7 @@ pub fn compile_real(e : Expr, xvar : String) -> (Double) -> Double {
     }
     Const("pi") => _ => pi_double
     Const("E") => _ => e_double
+    Const("euler_gamma") => _ => euler_gamma_double
     Sym(s) => if s == xvar { x => x } else { _ => @double.not_a_number }
     Add(ts) => {
       let fs = ts.map(t => compile_real(t, xvar))
@@ -201,9 +203,15 @@ pub fn compile_real(e : Expr, xvar : String) -> (Double) -> Double {
         "gamma" => gamma_double
         "factorial" => t => gamma_double(t + 1.0)
         "erf" => erf_double
+        _ if special_functions.get(name) == Some(1) => t => special_double(name, [t])
         _ => _ => @double.not_a_number
       }
       x => g(fa(x))
+    }
+    Fn(name, [a, b]) if special_functions.get(name) == Some(2) => {
+      let fa = compile_real(a, xvar)
+      let fb = compile_real(b, xvar)
+      x => special_double(name, [fa(x), fb(x)])
     }
     _ => _ => @double.not_a_number
   }

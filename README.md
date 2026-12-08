@@ -140,6 +140,7 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Complex analysis | `re` `im` `conjugate` `abs` `arg` `expand_complex` `polar` `from_polar` `residue` `residues` `poles` `contour_integral` `laurent` `is_analytic` `cauchy_riemann` `harmonic_conjugate` |
 | Numbers | `N` (doubles, or `N(e, digits)` to any precision) `floor` `ceil` `round` `trunc` (exact integers, also from floats) |
 | Statistics | `mean` `median` `mode` `variance` `stdev` `quantile` `quartiles` `covariance` `correlation` `geometric_mean` `harmonic_mean` `standardize` `fit` `bin_counts` `histogram`; distributions `normal` `uniform` `exponential` `poisson` `binomial_distribution` with `pdf` `cdf` and `random(d, n)` |
+| Special functions | `gamma` `erf` `erfc` `zeta` `digamma` `polygamma` `beta` `lambertw` `Si` `Ci` `Ei` `li` `elliptic_k` `elliptic_e` `besselj` `bessely` `besseli` `besselk` `bernoulli`, the constant `euler_gamma`; exact values, derivatives, integrals and sums, and any number of digits with `N` |
 | Random numbers | `random` `randint` `seed` `shuffle` (xoshiro128**, seeded per session) |
 | Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `sortby` `flatten` `join` `total` `max` `min` `take` `drop` `xs[a..b]` `zip` `count` `position` `unique` `tally` `any` `all` `append` `prepend` `partition` `argmax` `argmin` `differences` `accumulate` `rotate` `groupby` |
 | Sets | `union` `intersection` `complement` `symdiff` `subset` `member` |
@@ -250,6 +251,6 @@ The unit tests run on the JavaScript target: under `moon test --target wasm-gc`,
 - Symbols are treated as complex in general. `re`, `im`, `conjugate`, `abs` and `arg` only evaluate for numbers and stay unevaluated on symbols, while `expand_complex`, `is_analytic` and `exp_to_trig` assume that symbols are real. There is no system of assumptions such as `x > 0`.
 - `integrate` is heuristic rather than a full Risch algorithm. It returns the integral unevaluated when it finds no antiderivative, for example for `1/(x^4 + 1)`, whose denominator only factors over an algebraic extension.
 - `solve` handles polynomials up to degree 4 in radicals, equations that reduce to them, and systems through resultants and linear algebra. For anything else, use `nsolve` or `roots`.
-- Floating-point numbers are IEEE doubles. `N(e, digits)` computes to any number of digits, but only for elementary functions (no `gamma`, `zeta`, …).
+- Floating-point numbers are IEEE doubles. `N(e, digits)` computes to any number of digits; special functions such as `gamma` and `zeta` only at real arguments.
 - Eigenvalues, and with them `diagonalize`, `jordan` and `expm`, are exact only when the characteristic polynomial factors into pieces of degree 4 or less. `neigenvals` gives numerical values for any matrix.
 - `primepi` is limited to n ≤ 10^11, `prime(n)` to n ≤ 2·10^9 and `discrete_log` to moduli below 10^14, to keep the notebook responsive.

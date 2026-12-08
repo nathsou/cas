@@ -583,6 +583,10 @@ fn Session::builtin(
     Some(v) => return v
     None => ()
   }
+  match special_builtin(name, a) {
+    Some(v) => return v
+    None => ()
+  }
   match name {
     // --- algebra -------------------------------------------------------
     "expand" => {
@@ -1573,7 +1577,10 @@ fn high_precision_value(v : Expr, d : Int) -> Expr raise EvalError {
         let i = high_precision_value(im, d)
         return @expr.add([r, @expr.mul([i, Const("I")])])
       }
-      None => ()
+      None =>
+        raise EvalError(
+          "N: \{@expr.to_text(v)} is complex; at high precision, only elementary functions take complex values. N without digits gives it as a double",
+        )
     }
   }
   @expr.high_precision(v, d) catch {

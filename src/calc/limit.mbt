@@ -314,6 +314,12 @@ fn lim_rec(e : Expr, x : String, ap : Approach, depth : Int32) -> LV {
             "log" => if s > 0 { Inf(1) } else { Unknown }
             "atan" => Fin(@expr.mul([Expr::rat(s, 2), @expr.pi]))
             "tanh" | "erf" => Fin(ex_int(s))
+            "erfc" => Fin(if s > 0 { @expr.zero } else { ex_int(2) })
+            "Si" => Fin(@expr.mul([Expr::rat(s, 2), @expr.pi]))
+            "Ci" => if s > 0 { Fin(@expr.zero) } else { Unknown }
+            "Ei" => if s > 0 { Inf(1) } else { Fin(@expr.zero) }
+            "li" | "lambertw" | "digamma" => if s > 0 { Inf(1) } else { Unknown }
+            "zeta" => if s > 0 { Fin(@expr.one) } else { Unknown }
             "sinh" | "asinh" => Inf(s)
             "cosh" => Inf(1)
             "acosh" => if s > 0 { Inf(1) } else { Unknown }

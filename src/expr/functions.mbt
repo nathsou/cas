@@ -205,7 +205,7 @@ fn float_of(e : Expr) -> Double {
 ///|
 let odd_functions : Array[String] = [
   "sin", "tan", "cot", "csc", "asin", "atan", "sinh", "tanh", "asinh", "atanh",
-  "erf",
+  "erf", "Si",
 ]
 
 ///|
@@ -233,6 +233,18 @@ pub fn func(name : String, args : Array[Expr]) -> Expr {
       }
     }
     match special_value(name, x) {
+      Some(v) => return v
+      None => ()
+    }
+  }
+  if args.length() == 2 && special_functions.get(name) == Some(2) {
+    if is_float_arg(args) {
+      let v = special_double(name, args.map(float_of))
+      if !v.is_nan() {
+        return Float(v)
+      }
+    }
+    match special_value2(name, args[0], args[1]) {
       Some(v) => return v
       None => ()
     }
@@ -313,6 +325,13 @@ fn float_fn(name : String, x : Double) -> Expr? {
     "gamma" => gamma_double(x)
     "factorial" => gamma_double(x + 1.0)
     "erf" => erf_double(x)
+    _ if special_functions.get(name) == Some(1) => {
+      let v = special_double(name, [x])
+      if v.is_nan() {
+        return None
+      }
+      v
+    }
     _ => return None
   }
   Some(Float(v))
@@ -596,7 +615,7 @@ fn special_value(name : String, x : Expr) -> Expr? {
       } else {
         None
       }
-    _ => None
+    _ => special_value1(name, x)
   }
 }
 

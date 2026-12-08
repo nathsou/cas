@@ -404,6 +404,7 @@ fn Session::comb_builtin(
       }
       match a[0] {
         Const("oo") if r <= 1 => @expr.infinity
+        Const("oo") => @expr.func("zeta", [Expr::int(r)])
         _ =>
           match count_of(a[0], name, 100000) {
             Some(n) => {

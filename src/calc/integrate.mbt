@@ -200,6 +200,10 @@ fn table(f : Expr, x : String) -> Expr? {
   if f == xs {
     return Some(@expr.mul([@expr.half, @expr.pow(xs, ex_int(2))]))
   }
+  match integral_function(f, x) {
+    Some(r) => return Some(r)
+    None => ()
+  }
   match f {
     Pow(Const("E"), g) =>
       match linear_coeffs(g, x) {
@@ -883,4 +887,33 @@ fn by_parts(f : Expr, x : String, depth : Int32) -> Expr? {
     }
   }
   None
+}
+
+///|
+/// sin(ax)/x, cos(ax)/x, e^(ax)/x and 1/log(x): the sine, cosine,
+/// exponential and logarithmic integrals.
+fn integral_function(f : Expr, x : String) -> Expr? {
+  let xs = Expr::Sym(x)
+  // a x with a constant a ≠ 0
+  let scaled = (u : Expr) => match linear_coeffs(u, x) {
+    Some((_, b)) => b.is_zero()
+    None => false
+  }
+  match f {
+    Mul([Pow(Sym(s), Num(m)), g]) | Mul([g, Pow(Sym(s), Num(m))]) if s == x &&
+      m.is_minus_one() =>
+      match g {
+        Fn("sin", [u]) if scaled(u) => Some(@expr.func("Si", [u]))
+        Fn("cos", [u]) if scaled(u) => Some(@expr.func("Ci", [u]))
+        Fn("sinh", [u]) if scaled(u) =>
+          Some(@expr.mul([@expr.half, @expr.sub(@expr.func("Ei", [u]), @expr.func("Ei", [@expr.neg(u)]))]))
+        Fn("cosh", [u]) if scaled(u) =>
+          Some(@expr.mul([@expr.half, @expr.add([@expr.func("Ei", [u]), @expr.func("Ei", [@expr.neg(u)])])]))
+        Pow(Const("E"), u) if scaled(u) => Some(@expr.func("Ei", [u]))
+        _ => None
+      }
+    Pow(Fn("log", [u]), Num(m)) if m.is_minus_one() && u == xs =>
+      Some(@expr.func("li", [xs]))
+    _ => None
+  }
 }

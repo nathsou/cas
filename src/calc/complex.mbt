@@ -68,7 +68,7 @@ fn cpow_int(b : (Expr, Expr), n : Int, limit : Int) -> (Expr, Expr)? {
 pub fn split_complex(e : Expr) -> (Expr, Expr)? {
   match e {
     Num(_) | Float(_) | Sym(_) | Bool(_) | Str(_) => Some(real(e))
-    Const("pi") | Const("E") => Some(real(e))
+    Const("pi") | Const("E") | Const("euler_gamma") => Some(real(e))
     Const("I") => Some((@expr.zero, @expr.one))
     Const(_) => None
     Add(ts) => {
