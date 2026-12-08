@@ -147,6 +147,13 @@ fn Session::random_builtin(
   name : String,
   a : Array[Expr],
 ) -> Expr? raise EvalError {
+  // The preview of a definition (quote_user) must not draw numbers: it
+  // would show one draw as if it were the value, and use up the sequence.
+  if self.quote_user && name != "seed" && name != "seed_random" &&
+    (name == "random" || name == "randint" || name == "random_integer" ||
+    name == "shuffle") {
+    raise EvalError("\{name} is drawn when called")
+  }
   let r = match name {
     "random" => {
       arity(name, a, 0, 3)

@@ -14,7 +14,50 @@ pub fn evalf(e : Expr) -> Expr {
   if e is Pow(b, Num(r)) && r.is_integer() && free_symbols(b).length() > 0 {
     return pow(evalf(b), Num(r))
   }
+  match huge_number_value(e) {
+    Some(v) => return Float(v)
+    None => ()
+  }
   evalf_node(map_children(e, evalf))
+}
+
+///|
+/// The value of c * r1^q1 * r2^q2 ... (rationals c, ri > 0, qi) whose parts
+/// are too large for doubles, such as sqrt(n)/d with 900-digit n and d:
+/// evaluated part by part it would be inf/inf. Computed from logarithms.
+fn huge_number_value(e : Expr) -> Double? {
+  let factors = match e {
+    Mul(fs) => fs
+    Pow(Num(_), Num(_)) => [e]
+    _ => return None
+  }
+  let mut huge = false
+  let mut sign = 1.0
+  let mut log = 0.0
+  for f in factors {
+    match f {
+      Num(c) => {
+        if c.is_zero() {
+          return None
+        }
+        huge = huge || c.is_huge(900)
+        if c.is_neg() {
+          sign = -sign
+        }
+        log = log + c.ln_abs()
+      }
+      Pow(Num(r), Num(q)) if !r.is_neg() && !r.is_zero() => {
+        huge = huge || r.is_huge(900) || q.is_huge(900)
+        log = log + q.to_double() * r.ln_abs()
+      }
+      _ => return None
+    }
+  }
+  if huge {
+    Some(sign * @math.exp(log))
+  } else {
+    None
+  }
 }
 
 ///|

@@ -272,8 +272,10 @@ diff, nintegrate, sum, apart, series
 `nintegrate(f, x, a, b)` gives a numerical approximation of $\int_a^b f\,dx$.
 
 ### Details
-- Uses **tanh-sinh** (double exponential) quadrature: the substitution $x = \tanh\left(\frac{\pi}{2}\sinh t\right)$ maps the interval to the whole line, where the integrand decays doubly exponentially and the trapezoidal rule converges very fast. The step is halved until two successive levels agree.
-- Because the nodes cluster at the endpoints without reaching them, integrable singularities at the ends, like $1/\sqrt{x}$ at 0, are handled well.
+- Two methods run, because they fail in different ways:
+  - **tanh-sinh** (double exponential) quadrature: the substitution $x = \tanh\left(\frac{\pi}{2}\sinh t\right)$ maps the interval to the whole line, where the integrand decays doubly exponentially and the trapezoidal rule converges very fast. The step is halved until two successive levels agree. Its nodes cluster at the endpoints without reaching them, so integrable singularities at the ends, like $1/\sqrt{x}$ at 0, are handled to full precision; but in a wide interval it can step over a narrow peak in the middle.
+  - **adaptive Gauss–Kronrod** quadrature: the 15-point Kronrod rule on each piece, with the difference from the embedded 7-point Gauss rule as an error estimate. The piece with the largest estimate is bisected until the estimates add up to less than $10^{-13}$ of the value (at most 2000 pieces). It finds interior peaks, kinks and jumps.
+- When the two agree, the tanh-sinh value is given; otherwise the Gauss–Kronrod value, if its error estimate converged.
 - Infinite bounds `oo` and `-oo` are mapped to a finite interval by a rational change of variables.
 - The integrand is compiled to floating-point code; it must evaluate to a real number for real *x* (symbols other than *x* need values).
 - The result is a float with about 15 significant digits for smooth integrands; oscillating integrands over long or infinite intervals converge slowly.
@@ -305,6 +307,22 @@ Infinite intervals:
 1.77245385090552
 ```
 #### Properties and relations
+A narrow peak in a wide interval, which the nodes of a fixed rule can miss. The exact value is $2\arctan 1000$:
+```
+> nintegrate(1/(1 + x^2), x, -1000, 1000)
+3.13959265425646
+> N(2 atan(1000))
+3.13959265425646
+```
+Kinks and jumps, where the adaptive rule bisects down to the break:
+```
+> nintegrate(abs(x - 1/3), x, 0, 1)
+0.277777777777787
+> N(5/18)
+0.277777777777778
+> nintegrate(floor(x), x, 0, 5)
+10.0
+```
 Compare with the exact value:
 ```
 > integrate(1/(1 + x^2), x, 0, 1)
@@ -483,7 +501,7 @@ laurent, limit, diff, sum
 
 ### Details
 - With numeric bounds and at most 2000 terms, the terms are added one by one, and the body is evaluated for each value of *k*, so it may contain calls such as `isprime(k)`.
-- Otherwise, closed forms are used: **polynomial** summands by Faulhaber's formulas (sums of powers, through Bernoulli numbers), **geometric** summands $c\,r^k$, and, for $b = \infty$: convergent geometric series, $\sum_{k \ge 1} 1/k^p$ for even $p \le 8$ (values of $\zeta$), and the exponential series $\sum x^k/k!$. A series whose terms do not tend to 0 gives $\pm\infty$.
+- Otherwise, closed forms are used: **polynomial** summands by Faulhaber's formulas (sums of powers, through Bernoulli numbers), **geometric** summands $c\,r^k$, and, for $b = \infty$: convergent geometric series, $\sum_{k \ge 1} 1/k^p$ for even $p \le 8$ (values of $\zeta$), the same with alternating signs $(-1)^k$ or over odd $k$ only, the alternating harmonic series ($\log 2$), Leibniz's series $\sum_{k \ge 0} (-1)^k/(2k + 1) = \pi/4$ and its cube analogue, and the exponential series $\sum x^k/k!$. Constant factors are taken out first. A series whose terms do not tend to 0 gives $\pm\infty$.
 - Sums without a closed form stay unevaluated.
 
 ### Examples
@@ -510,6 +528,17 @@ Infinite series:
 pi^2/6
 > sum(x^k/k!, k, 0, oo)
 exp(x)
+```
+Alternating series and odd terms:
+```
+> sum((-1)^(k + 1)/k^2, k, 1, oo)
+pi^2/12
+> sum((-1)^(k + 1)/k, k, 1, oo)
+log(2)
+> sum(1/(2k - 1)^2, k, 1, oo)
+pi^2/8
+> sum(4 (-1)^k/(2k + 1), k, 0, oo)
+pi
 ```
 Terms that need evaluation:
 ```

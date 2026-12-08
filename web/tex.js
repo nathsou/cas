@@ -14,7 +14,7 @@ const IDENT = { infty: '∞', partial: '∂', ell: 'ℓ', emptyset: '∅' };
 const OPS = {
   pm: '±', mp: '∓', times: '×', cdot: '⋅', div: '÷', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠',
   equiv: '≡', approx: '≈', sim: '∼', mid: '∣', in: '∈', notin: '∉', subset: '⊂', setminus: '∖', to: '→',
-  mapsto: '↦', rightarrow: '→', Rightarrow: '⇒', iff: '⇔', ldots: '…', dots: '…', cdots: '⋯',
+  mapsto: '↦', rightarrow: '→', Rightarrow: '⇒', iff: '⇔', ldots: '…', dots: '…', cdots: '⋯', ddots: '⋱', vdots: '⋮', nmid: '∤',
   lfloor: '⌊', rfloor: '⌋', lceil: '⌈', rceil: '⌉', langle: '⟨', rangle: '⟩', circ: '∘', cup: '∪', cap: '∩',
   forall: '∀', exists: '∃', neg: '¬', land: '∧', lor: '∨', '{': '{', '}': '}', '|': '‖', '#': '#',
 };
@@ -79,12 +79,15 @@ class Parser {
   }
   scripts(base) {
     let sub = null, sup = null;
+    // Primes follow the base: the prime characters are already raised.
+    let primes = '';
+    while (this.peek() === "'") { this.i++; primes += '′'; }
+    if (primes) base = `<mrow>${base}<mo lspace="0" rspace="0">${primes}</mo></mrow>`;
     for (;;) {
       this.skipSpace();
       const c = this.peek();
       if (c === '_' && sub == null) { this.i++; sub = this.arg(); }
       else if (c === '^' && sup == null) { this.i++; sup = this.arg(); }
-      else if (c === "'" && sup == null) { this.i++; sup = mo('′'); }
       else break;
     }
     const under = /data-limits/.test(base);
@@ -115,19 +118,31 @@ class Parser {
     if (name in BIG) return `<mo largeop="true" movablelimits="false">${BIG[name]}</mo>`;
     if (NAMED.has(name)) {
       const t = mi(name, 'normal');
-      return name === 'lim' || name === 'max' || name === 'min' ? t.replace('<mi', '<mi data-limits=""') : t + mo('⁡');
+      if (name === 'lim' || name === 'max' || name === 'min') return t.replace('<mi', '<mi data-limits=""');
+      // \sin^2 x: the name alone is the base of the script.
+      if (/^\s*[_^]/.test(this.s.slice(this.i))) return t;
+      // \cos x: browsers add no space after the function name by themselves.
+      const bare = /^\s*[a-zA-Z0-9\\]/.test(this.s.slice(this.i)) && !/^\s*\\left/.test(this.s.slice(this.i));
+      return t + mo('⁡') + (bare ? '<mspace width=".17em"></mspace>' : '');
     }
     switch (name) {
       case ',': return '<mspace width=".17em"></mspace>';
       case ' ': case ';': return '<mspace width=".25em"></mspace>';
       case 'quad': return '<mspace width="1em"></mspace>';
+      case 'qquad': return '<mspace width="2em"></mspace>';
       case '\\': return '';
       case 'not': {
         this.skipSpace();
         const next = this.peek() === '\\' ? (this.i++, this.command()) : this.s[this.i++];
         return mo(NOT[next] ?? next);
       }
-      case 'frac': case 'dfrac': case 'tfrac': { const a = this.arg(); const b = this.arg(); return `<mfrac>${a}${b}</mfrac>`; }
+      case 'frac': case 'tfrac': { const a = this.arg(); const b = this.arg(); return `<mfrac>${a}${b}</mfrac>`; }
+      case 'dfrac': case 'cfrac': {
+        // Full-size parts, so that continued fractions stay legible.
+        const d = (x) => `<mstyle displaystyle="true" scriptlevel="0">${x}</mstyle>`;
+        const a = this.arg(); const b = this.arg();
+        return `<mfrac>${d(a)}${d(b)}</mfrac>`;
+      }
       case 'binom': { const a = this.arg(); const b = this.arg(); return `<mrow>${mo('(')}<mfrac linethickness="0">${a}${b}</mfrac>${mo(')')}</mrow>`; }
       case 'sqrt': {
         this.skipSpace();
@@ -171,13 +186,20 @@ class Parser {
           break;
         }
         const table = `<mtable>${rows.map((r) => `<mtr>${r.map((x) => `<mtd>${x}</mtd>`).join('')}</mtr>`).join('')}</mtable>`;
-        const [l, r] = { pmatrix: ['(', ')'], bmatrix: ['[', ']'], vmatrix: ['|', '|'], cases: ['{', ''] }[env] ?? ['', ''];
-        return `<mrow>${l ? mo(l) : ''}${table}${r ? mo(r) : ''}</mrow>`;
+        // Matrix fences are drawn by the style sheet (no math font needed).
+        if (/^[pbv]matrix$/.test(env)) return `<mrow class="${env}">${table}</mrow>`;
+        return `<mrow>${env === 'cases' ? mo('{') : ''}${table}</mrow>`;
       }
       default: return mi(name, 'normal');
     }
   }
 }
+
+/** Whether a formula of a text cell is better drawn by the kernel: it is
+ *  in the input language, with a named function call (sqrt(x)), a division
+ *  or a product to typeset, and has nothing of LaTeX. Plain formulas such as
+ *  x + h or f'(x) are drawn as written. */
+export const kernelFormula = (src) => !/[\\_{}']/.test(src) && /[a-zA-Z]{2,}\(|[/*]/.test(src);
 
 /** MathML for the LaTeX formula `src`; `display` for a block formula. */
 export function texToMathML(src, display = false) {

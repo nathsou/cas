@@ -45,7 +45,7 @@ The REPL also runs files (`node scripts/repl.mjs file.cas`) and piped input. It 
 
 After building, `web/` is a static site with only relative paths, so it can be served from any folder of any web server. It needs HTTP, because browsers do not start module workers from `file://` pages.
 
-The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the notebook to GitHub Pages on every push to `main`. It installs the pinned MoonBit toolchain, runs the unit tests, builds the kernel, runs the end-to-end tests, and deploys `web/` only if everything passes. To use it, set **Settings → Pages → Source** to **GitHub Actions** once. To deploy without a push, run the workflow from the **Actions** tab. To upgrade MoonBit, change `MOONBIT_INSTALL_VERSION` in the workflow to the `moonc` version printed by `moon version --all`.
+The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) publishes the notebook to GitHub Pages on every push to `main`. It installs the pinned MoonBit toolchain, runs the unit tests, builds the kernel, runs the end-to-end tests, the reference manual's examples and the example notebooks on both builds, and deploys `web/` only if everything passes. To use it, set **Settings → Pages → Source** to **GitHub Actions** once. To deploy without a push, run the workflow from the **Actions** tab. To upgrade MoonBit, change `MOONBIT_INSTALL_VERSION` in the workflow to the `moonc` version printed by `moon version --all`.
 
 ## The notebook
 
@@ -58,7 +58,8 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 - **Stop** ends a long computation by restarting the worker. The cells that ran before it are then replayed to restore your variables.
 - Click a result to see it as plain text. Hover over a result to copy it as text or LaTeX.
 - Drag a plot to pan, scroll to zoom, and double-click to reset. Plots are resampled when you zoom.
-- Text cells support simple Markdown, with math between `$...$`.
+- **Examples** opens one of eleven example notebooks, which then runs: introductions to calculus, linear algebra, complex analysis, finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/), and **Undo** in the toast brings back your own notebook.
+- Text cells support simple Markdown, with math between `$...$` or `$$...$$`, written in the input language (`x^2/2`, `sqrt(x)`) or in LaTeX (`\frac{x^2}{2}`).
 - The notebook is saved in your browser as you type. **Share link** puts the whole notebook, compressed, into a URL. **Save** and **Open…** use `.json` files.
 
 ## The language
@@ -87,6 +88,7 @@ nest(t -> (t + 2/t)/2, 1, 3)              # 577/408, three Newton steps towards 
 while(t -> t > 1, t -> t/2, 100)          # 25/32
 count(n, acc) = if(n == 0, acc, count(n - 1, acc + 1))
 count(10^6, 0)                            # a tail call: runs in a loop
+select(n -> isprime(n) and not isprime(n + 2), range(50))   # infix and, or, not
 ```
 
 A call that is the last thing a function does (a *tail call*, including through the branches of `if`) reuses the current call instead of nesting, so tail recursion has no depth limit. Other recursion nests and stops with "recursion too deep" when the JavaScript stack runs out, after about 500 to 800 levels in Chrome or Node. A loop (`while`, or recursion through tail calls) may take at most a million steps, so that a mistake ends with an error rather than a hang; `maxsteps(oo)` lifts that limit, and with it the language is Turing complete. In the notebook, **Stop** interrupts any computation.
@@ -131,6 +133,8 @@ src/
   lang/     parser and evaluator for the notebook language
   kernel/   JSON protocol exported to JavaScript and WebAssembly
 web/        notebook (app.js), plots (plot.js), worker (worker.js), kernel loaders
+  reference/  the reference manual, one Markdown file per topic
+  notebooks/  the example notebooks (Markdown: ```cas blocks are code cells)
 scripts/    build, static server, REPL, tests, benchmarks
 ```
 
@@ -141,7 +145,7 @@ scripts/    build, static server, REPL, tests, benchmarks
 - **Complex numbers** stay exact: arithmetic on `a + b I` gives `a + b I` again, and roots of negative numbers take their principal value, so `(-1)^(1/3)` is `1/2 + sqrt(3)*I/2`. Residues come from Laurent coefficients, which are computed at increasing precision until two agree. `poles` factors the denominator, solving polynomial factors exactly and enumerating the zeros of `sin`, `cos`, `sinh` and `cosh` inside a disc. `contour_integral` applies the residue theorem. `cplot` evaluates the function on a grid in floating-point complex arithmetic (including a Lanczos Γ) and colours each point by its argument and modulus.
 - **Linear algebra** is exact over expressions. The Jordan form comes from the ranks of powers of `A - λI`, and matrix functions such as `expm` from Hermite interpolation on the eigenvalues. The pseudo-inverse uses a rank factorization.
 - **Prime counting** uses the Lucy Hedgehog algorithm (about n^(3/4) operations); `prime(n)` inverts it with a bracketing estimate and finishes with a segmented sieve. Modular square roots use Tonelli–Shanks, discrete logarithms baby-step giant-step, and `crt` also accepts moduli that are not coprime.
-- **Numerics** use tanh-sinh quadrature and Aberth's method for all polynomial roots. `nsolve` uses a damped Newton's method: a step that does not decrease |f| (or overflows) is halved until it does, so `nsolve(x^x = 1998, x, 2)` converges where plain Newton jumps to x ≈ 296. Given a bracket `[a, b]`, it keeps Newton steps inside it and bisects when a step would leave it; a fourth argument sets the number of iterations (100 by default).
+- **Numerics** use tanh-sinh quadrature checked against adaptive Gauss–Kronrod (which catches narrow peaks and kinks that tanh-sinh steps over), and Aberth's method for all polynomial roots. `nsolve` uses a damped Newton's method: a step that does not decrease |f| (or overflows) is halved until it does, so `nsolve(x^x = 1998, x, 2)` converges where plain Newton jumps to x ≈ 296. Given a bracket `[a, b]`, it keeps Newton steps inside it and bisects when a step would leave it; a fourth argument sets the number of iterations (100 by default).
 
 ## Performance
 
@@ -189,7 +193,7 @@ moon test                         # unit tests of each MoonBit package (JavaScri
 ```
 
 ```bash
-node scripts/e2e.mjs              # 220+ end-to-end checks of the compiled kernel
+node scripts/e2e.mjs              # 260+ end-to-end checks of the compiled kernel
 ```
 
 ```bash
@@ -198,6 +202,10 @@ KERNEL=web/kernel-wasm.js node scripts/e2e.mjs   # the same checks on the WebAss
 
 ```bash
 node scripts/reference.mjs        # runs every example of the reference manual and compares the outputs
+```
+
+```bash
+node scripts/notebooks.mjs        # runs every example notebook, as Run all does; --show prints the outputs
 ```
 
 ```bash

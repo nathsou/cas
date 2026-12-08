@@ -119,6 +119,32 @@ pub fn Rational::to_double(self : Rational) -> Double {
 }
 
 ///|
+/// The natural logarithm of |n|, also when n is beyond the range of a
+/// double (from its leading bits and its bit length).
+pub fn Integer::ln_abs(n : Integer) -> Double {
+  let bits = n.bit_length()
+  if bits <= 1000 {
+    return @math.ln(n.abs().to_double())
+  }
+  let shift = bits - 64
+  let top = Integer::from_big(big_shr(n.abs().to_big(), shift)).to_double()
+  @math.ln(top) + shift.to_double() * 0.6931471805599453
+}
+
+///|
+/// The natural logarithm of |r|, also when its parts are beyond the range
+/// of a double.
+pub fn Rational::ln_abs(self : Rational) -> Double {
+  self.num.ln_abs() - self.den.ln_abs()
+}
+
+///|
+/// Whether the numerator or the denominator has more than `bits` bits.
+pub fn Rational::is_huge(self : Rational, bits : Int) -> Bool {
+  self.num.bit_length() > bits || self.den.bit_length() > bits
+}
+
+///|
 pub fn Rational::add(self : Rational, o : Rational) -> Rational {
   if self.den.is_one() && o.den.is_one() {
     return { num: self.num + o.num, den: Integer::one(), }

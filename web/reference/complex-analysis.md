@@ -548,8 +548,10 @@ The integral $\int_{-\infty}^{\infty}\frac{dx}{x^4 + 1}$ is $2\pi i$ times the s
 rs = [[sqrt(2)*(1 + I)/2, -sqrt(2)*(1 + I)/8], [sqrt(2)*(-1 + I)/2, -sqrt(2)*(-1 + I)/8], [-sqrt(2)*(1 + I)/2, sqrt(2)*(1 + I)/8], [-sqrt(2)*(-1 + I)/2, sqrt(2)*(-1 + I)/8]]
 > simplify(2 pi I total(map(p -> p[2], select(p -> im(p[1]) > 0, rs))))
 sqrt(2)*pi/2
-> nintegrate(1/(x^4 + 1), x, -100, 100)
-2.22144218087905
+> N(sqrt(2) pi/2)
+2.22144146907918
+> nintegrate(1/(x^4 + 1), x, -oo, oo)
+2.22144146907918
 ```
 #### Properties and relations
 The residues of a rational function with a denominator of degree at least two more than the numerator sum to 0:

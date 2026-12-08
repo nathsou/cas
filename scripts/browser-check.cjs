@@ -208,6 +208,37 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p2.waitForSelector('.cell');
   const n1 = await p.$$eval('.cell', c => c.length), n2 = await p2.$$eval('.cell', c => c.length);
   assert(n1 === n2, `shared notebook has ${n2} cells (expected ${n1})`);
+  // Examples menu: open a notebook, which runs; its text cells show LaTeX.
+  await p.click('#examples');
+  const exItems = await p.$$eval('#examples-menu .menu-item', l => l.map(x => x.dataset.id));
+  assert(exItems.length >= 10 && exItems.includes('pi-algorithms'), 'examples menu: ' + exItems.join(', '));
+  await p.click('#examples-menu .menu-item[data-id="calculus"]');
+  await p.waitForFunction(() => location.hash === '#example=calculus' && document.querySelectorAll('.cell.code .out').length > 20, null, { timeout: 30000 });
+  await idle();
+  const ex = await p.evaluate(() => ({
+    errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
+    outputs: document.querySelectorAll('.cell.code .out').length,
+    math: document.querySelectorAll('.cell.text .rendered math').length,
+    fracs: document.querySelectorAll('.cell.text .rendered math mfrac').length,
+    raw: [...document.querySelectorAll('.cell.text .rendered code')].map(c => c.textContent).filter(t => t.includes('\\')),
+  }));
+  assert(ex.errors.length === 0 && ex.outputs > 20, `calculus example ran: ${ex.outputs} outputs, errors ${JSON.stringify(ex.errors)}`);
+  assert(ex.math > 10 && ex.fracs > 0 && ex.raw.length === 0, `LaTeX in text cells: ${ex.math} formulas, ${ex.fracs} fractions, unrendered ${JSON.stringify(ex.raw)}`);
+  await p.click('.toast button');
+  await p.waitForFunction(() => location.hash === '' && [...document.querySelectorAll('.cell.code textarea')].some(t => t.value === 'M'));
+  assert(true, 'undo brings back the previous notebook');
+  const p3 = await ctx.newPage();
+  p3.on('pageerror', e => logs.push('pageerror: ' + e.message));
+  await p3.goto(BASE + (KERNEL ? '?kernel=' + KERNEL : '') + '#example=dynamics');
+  await p3.waitForFunction(() => document.querySelectorAll('.out-plot').length > 5, null, { timeout: 60000 });
+  await p3.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle' && ![...document.querySelectorAll('.cell.code')].some(c => ['queued','running'].includes(c.dataset.status)), null, { timeout: 60000 });
+  const dyn = await p3.evaluate(() => ({
+    errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
+    plots: document.querySelectorAll('.out-plot canvas').length,
+    outputs: document.querySelectorAll('.cell.code .out').length,
+  }));
+  assert(dyn.errors.length === 0 && dyn.plots > 5, `#example=dynamics link loads and runs: ${dyn.outputs} outputs, ${dyn.plots} plots, errors ${JSON.stringify(dyn.errors)}`);
+  await p3.screenshot({ path: path.join(require('node:os').tmpdir(), 'cas-example.png') });
   assert(logs.length === 0, 'no console errors' + (logs.length ? ': ' + logs.join('; ') : ''));
   await b.close();
   server.kill();

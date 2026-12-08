@@ -41,7 +41,7 @@ let doc_source : String =
   #|# Calculus
   #|diff(f: expr, x: symbol, n?: integer | symbol) | Derivative; n-th derivative, or with respect to several variables in turn. | diff(sin(x) x^2, x) | D, derivative
   #|integrate(f: expr, x: symbol, a?: expr, b?: expr) | Indefinite integral, or definite from a to b. | integrate(x e^x, x) | int, integral
-  #|nintegrate(f: expr, x: symbol, a: number, b: number) | Numerical integral (tanh-sinh quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
+  #|nintegrate(f: expr, x: symbol, a: number, b: number) | Numerical integral (tanh-sinh and adaptive Gauss–Kronrod quadrature). | nintegrate(sin(x)/x, x, 0, 10) | NIntegrate, quad
   #|limit(f: expr, x: symbol, a: expr, dir?: "+" | "-") | Limit as x tends to a; dir "+" or "-" for a one-sided limit. | limit(sin(x)/x, x, 0) | lim
   #|series(f: expr, x: symbol, a?: expr, n?: integer) | Taylor or Laurent series around a, up to order n. | series(exp(x), x, 0, 6) | taylor
   #|sum(e: expr, k: symbol, a: expr, b: expr) | Sum over k from a to b; symbolic bounds and oo allowed. | sum(k^2, k, 1, n) |

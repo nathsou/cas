@@ -180,6 +180,18 @@ main { max-width: 920px; margin: 0 auto; padding: 18px 18px 40vh; }
 }
 .plot-hint { margin-left: auto; color: var(--muted); font-size: 12px; }
 
+/* Examples menu */
+.menu-wrap { position: relative; }
+.menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: min(420px, calc(100vw - 24px));
+  max-height: min(70vh, 640px); overflow-y: auto; padding: 4px; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .14);
+}
+.menu-item { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; text-align: left; padding: 6px 10px; border-radius: 6px; }
+.menu-item b { font-weight: 600; }
+.menu-item span { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.menu-item:focus-visible { outline: none; background: var(--accent-soft); }
+
 /* Completion */
 .completion {
   position: absolute; z-index: 30; width: min(460px, calc(100vw - 16px)); background: var(--panel);
@@ -304,6 +316,14 @@ math .bmatrix {
     linear-gradient(currentColor, currentColor) right top / 0.3em 1.5px no-repeat,
     linear-gradient(currentColor, currentColor) right bottom / 0.3em 1.5px no-repeat;
 }
+
+math .pmatrix, math .vmatrix {
+  display: inline-block math;
+  border-inline: 1.5px solid currentColor;
+  padding: 0.1em 0.35em;
+  margin: 0 0.15em;
+}
+math .pmatrix { border-radius: 0.45em / 50%; }
 
 /* Hover documentation and go to definition */
 .hovertip {

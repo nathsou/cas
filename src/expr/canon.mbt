@@ -452,11 +452,13 @@ fn integer_pow(n : @num.Integer, q : @num.Rational) -> Expr {
       groups[j] = groups.get(j).unwrap_or(@num.Integer::one()) * p
     }
   }
-  let factors : Array[Expr] = []
+  // Unfactored part: rest^(a/m), in the same factor as the primes with
+  // that exponent. Two numeric powers with one exponent would be merged by
+  // `mul` and split again here, forever.
   if !rest.is_one() {
-    // Unfactored part: keep rest^(a/m) as is.
-    factors.push(Pow(Num(@num.Rational::from_integer(rest)), Num(frac)))
+    groups[ai] = groups.get(ai).unwrap_or(@num.Integer::one()) * rest
   }
+  let factors : Array[Expr] = []
   for j, base in groups {
     factors.push(
       Pow(

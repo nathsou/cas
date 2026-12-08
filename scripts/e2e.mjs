@@ -218,6 +218,12 @@ const cases = [
   ["v = [1, 2]\nv[2] x", "2*x"],
   ["length(poles(1/(z^3 - z - 1), z))", "3"],
   ["contour_integral(1/(z^3 - z - 1), z, 0, 1)", "-1.47332380278347*I"],
+  // A narrow peak in a wide interval, and a kink: adaptive Gauss–Kronrod.
+  ["nintegrate(1/(1 + x^2), x, -1000, 1000)", "3.13959265425646"],
+  ["nintegrate(1/(x^4 + 1), x, -200, 200)", "2.22144138574585"],
+  ["nintegrate(exp(-(x - 300)^2), x, 0, 1000)", "1.77245385090552"],
+  ["nintegrate(floor(x), x, 0, 5)", "10.0"],
+  ["nintegrate(1/sqrt(x), x, 0, 1)", "2.0"],
   // Random numbers: reproducible after seed, and in range.
   ["seed(1)\nrandom()", "0.782634883023767"],
   ["seed(1)\na = random(0, 1, 3)\nseed(1)\nif(a == [random(), random(), random()], 1, 0)", "1"],
@@ -226,6 +232,32 @@ const cases = [
   ["if(sort(shuffle(range(20))) == range(20), 1, 0)", "1"],
   ["d = randint(1, 6, 6000);\nmin(map(k -> length(select(r -> r == k, d)), range(6))) > 900", "true"],
   ["length(random(0, 1, 10^5))", "100000"],
+  ["r(t) = random(0, t)", "r(t) = (defined)"],
+  // Calculus on a parameter: differentiate in it, then put its value in.
+  ["df(x) = diff(x^3, x)\ndf(2.0)", "12.0"],
+  ["df(x) = diff(x^3, x)\ndf(t^2)", "3*t^4"],
+  ["map(v -> diff(x^2 y + y^3, v), [x, y])", "[2*x*y, x^2 + 3*y^2]"],
+  ["g(x) = integrate(x^2, x)\ng(3)", "9"],
+  // Infinite sums.
+  ["sum(4/n^2, n, 1, oo)", "2*pi^2/3"],
+  ["sum((-1)^(k + 1)/k^2, k, 1, oo)", "pi^2/12"],
+  ["sum((-1)^(k + 1)/k, k, 1, oo)", "log(2)"],
+  ["sum(1/(2k - 1)^2, k, 1, oo)", "pi^2/8"],
+  ["sum(1/(2k + 1)^4, k, 0, oo)", "pi^4/96"],
+  ["sum(4 (-1)^k/(2k + 1), k, 0, oo)", "pi"],
+  // Big numbers: roots of large rationals and their values.
+  ["sqrt(7/1234567890123456789012345)", "sqrt(8641975230864197523086415)/1234567890123456789012345"],
+  ["N(sqrt(6 sum(1/k^2, k, 1, 1000)))", "3.14063805620594"],
+  ["N(1000!/999!)", "1000.0"],
+  // Syntax: a product after a factorial; infix and, or, not.
+  ["3! 2", "12"],
+  ["(2 + 1)! (1 + 1)", "12"],
+  ["x = 3\nx > 1 and x < 5", "true"],
+  ["x = 3\nx < 1 or not x == 3", "false"],
+  ["if(1 > 2 or 2 > 1 and 3 > 4, 1, 0)", "0"],
+  ["and(true, false)", "false"],
+  // An index into an unknown list prints as an index.
+  ["p -> p[1] + p[2]", "p -> p[1] + p[2]"],
 ];
 
 const errors = [

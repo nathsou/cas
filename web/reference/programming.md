@@ -187,8 +187,11 @@ and, or, not, while, select
 
 `and(c1, c2, …)` is true when every condition $c_i$ is true.
 
+`c1 and c2` is the same as `and(c1, c2)`.
+
 ### Details
 - The conditions are evaluated from left to right, and evaluation stops at the first false one.
+- In the infix forms, `not` binds tighter than `and`, which binds tighter than `or`, and all three bind looser than comparisons: `x > 0 and not x == 2 or x < -5` is `or(and(x > 0, not(x == 2)), x < -5)`.
 - Conditions that cannot be decided are kept: `and(x > 0, 1 > 0)` gives `x > 0`, and the result is false as soon as one condition is false.
 
 ### Examples
@@ -198,6 +201,13 @@ and, or, not, while, select
 true
 > and(3 > 2, 1 > 2)
 false
+```
+The infix form:
+```
+> x = 3
+x = 3
+> x > 1 and x < 5
+true
 ```
 #### Scope
 Undecided conditions:
@@ -210,12 +220,12 @@ false
 #### Applications
 Twin primes:
 ```
-> select(n -> and(isprime(n), isprime(n + 2)), range(100))
+> select(n -> isprime(n) and isprime(n + 2), range(100))
 [3, 5, 11, 17, 29, 41, 59, 71]
 ```
 Carmichael numbers: composite *n* with $\lambda(n) \mid n - 1$:
 ```
-> select(n -> and(not(isprime(n)), mod(n - 1, carmichael(n)) == 0), range(3, 3000, 2))
+> select(n -> not isprime(n) and mod(n - 1, carmichael(n)) == 0, range(3, 3000, 2))
 [561, 1105, 1729, 2465, 2821]
 ```
 
@@ -226,8 +236,11 @@ or, not, if, select
 
 `or(c1, c2, …)` is true when some condition $c_i$ is true.
 
+`c1 or c2` is the same as `or(c1, c2)`.
+
 ### Details
 - Evaluated from left to right, stopping at the first true condition. Undecided conditions are kept, as for `and`.
+- `or` binds looser than `and`: `a or b and c` is `or(a, and(b, c))`.
 
 ### Examples
 #### Basic examples
@@ -247,7 +260,7 @@ x > 0
 #### Applications
 Numbers divisible by 3 or 5, as in Project Euler's first problem:
 ```
-> total(select(n -> or(mod(n, 3) == 0, mod(n, 5) == 0), range(999)))
+> total(select(n -> mod(n, 3) == 0 or mod(n, 5) == 0, range(999)))
 233168
 ```
 
@@ -258,8 +271,11 @@ and, not, if
 
 `not(c)` is true when the condition *c* is false, and false when it is true.
 
+`not c` is the same as `not(c)`.
+
 ### Details
 - A condition that cannot be decided stays as `not(c)`.
+- `not` binds looser than comparisons, so `not x > 1` is `not(x > 1)`, and tighter than `and` and `or`.
 
 ### Examples
 #### Basic examples
@@ -277,7 +293,7 @@ not(x > 0)
 #### Applications
 The composite numbers below 30:
 ```
-> select(n -> not(isprime(n)), range(2, 30))
+> select(n -> not isprime(n), range(2, 30))
 [4, 6, 8, 9, 10, 12, 14, 15, 16, 18, 20, 21, 22, 24, 25, 26, 27, 28, 30]
 ```
 

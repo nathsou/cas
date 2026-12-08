@@ -6,7 +6,8 @@ import { loadKernel } from './load-kernel.js';
 import { Plot, ComplexPlot } from './plot.js';
 import { LANGUAGE } from './docs.js';
 import { TOPICS, parseTopic, section, usage, seeAlso } from './reference.js';
-import { texToMathML } from './tex.js';
+import { texToMathML, kernelFormula } from './tex.js';
+import { NOTEBOOKS, parseNotebook, notebookTitle } from './notebooks.js';
 
 // The kernel runs in a worker; the page loads it too, for documentation,
 // previews and dependency analysis. ?kernel=js or ?kernel=wasm picks a build.
@@ -146,12 +147,17 @@ function highlight(src, caret = -1) {
 // ---------------------------------------------------------------------------
 // Minimal Markdown for text cells, with $math$ rendered through the kernel
 
+// A formula in the input language (x^2/2, sqrt(x)) is drawn by the kernel;
+// LaTeX (\frac{x^2}{2}), plain formulas and what the kernel cannot parse by
+// tex.js.
 function mathml(src, inline) {
-  try {
-    const m = JSON.parse(K.kernel_preview(src));
-    if (!m) return `<code>${esc(src)}</code>`;
-    return inline ? m.replace('display="block"', 'display="inline"') : m;
-  } catch { return `<code>${esc(src)}</code>`; }
+  if (kernelFormula(src)) {
+    try {
+      const m = JSON.parse(K.kernel_preview(src));
+      if (m) return inline ? m.replace('display="block"', 'display="inline"') : m;
+    } catch { /* not the input language */ }
+  }
+  return texToMathML(src, !inline);
 }
 
 // `math` renders a formula: the notebook's text cells use the input
@@ -238,6 +244,8 @@ function buildCell(cell) {
     hl.innerHTML = highlight(ta.value);
     schedulePreview(cell);
     save();
+    // An edited example is the user's notebook now: reloading keeps it.
+    if (location.hash.startsWith('#example=')) history.replaceState(null, '', location.pathname + location.search);
   };
   ta.addEventListener('input', (e) => {
     sync();
@@ -993,6 +1001,57 @@ function upload() {
 }
 
 // ---------------------------------------------------------------------------
+// Example notebooks (web/notebooks/<id>.md)
+
+async function fetchExample(id) {
+  const r = await fetch(new URL(`./notebooks/${id}.md`, import.meta.url));
+  if (!r.ok) throw new Error(`${r.status}`);
+  return { cells: parseNotebook(await r.text()) };
+}
+
+function showRendered() {
+  for (const c of state.cells) if (c.type === 'text' && c.src.trim()) { c.editing = false; renderCell(c); }
+}
+
+/** Replaces the notebook by an example and runs it; Undo brings back the
+ *  previous notebook. */
+async function openExample(id) {
+  let doc;
+  try { doc = await fetchExample(id); } catch { toast(`Could not load the example “${notebookTitle(id)}”`); return; }
+  const prev = serialize();
+  load(doc);
+  showRendered();
+  history.replaceState(null, '', `${location.pathname}${location.search}#example=${id}`);
+  window.scrollTo(0, 0);
+  toast(`Opened “${notebookTitle(id)}”`, 'Undo', () => {
+    load(prev);
+    showRendered();
+    history.replaceState(null, '', location.pathname + location.search);
+  });
+  await runAll();
+}
+
+function buildExamplesMenu() {
+  const btn = $('#examples');
+  const menu = $('#examples-menu');
+  const items = NOTEBOOKS.map((n) => h('button', {
+    role: 'menuitem', class: 'menu-item', 'data-id': n.id,
+    onclick: () => { close(); openExample(n.id); },
+  }, h('b', {}, n.title), h('span', {}, n.summary)));
+  menu.replaceChildren(...items);
+  const open = () => { menu.hidden = false; btn.setAttribute('aria-expanded', 'true'); items[0].focus(); };
+  const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.onclick = (e) => { e.stopPropagation(); if (menu.hidden) open(); else close(); };
+  document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) close(); });
+  menu.addEventListener('keydown', (e) => {
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    else if (e.key === 'Escape') { close(); btn.focus(); }
+  });
+}
+
+// ---------------------------------------------------------------------------
 // Toasts, help, theme
 
 function toast(msg, action, fn) {
@@ -1251,7 +1310,7 @@ function setTheme(t) {
 // Welcome notebook
 
 const WELCOME = [
-  ['text', '# Welcome\nA computer algebra system written in MoonBit, running entirely in your browser. Press **Shift+Enter** to run a cell, and open **Help** for the full list of functions.'],
+  ['text', '# Welcome\nA computer algebra system written in MoonBit, running entirely in your browser. Press **Shift+Enter** to run a cell, and open **Help** for the full list of functions. **Examples** has notebooks that introduce calculus, linear algebra, complex analysis, numerical methods, probability and more, including two on computing $\\pi$: by geometry and by algorithms.'],
   ['code', 'expand((x + y)^4)'],
   ['code', 'factor(x^6 - 1)'],
   ['code', 'f(x) = x^3 sin(x)\ndiff(f(x), x)'],
@@ -1327,16 +1386,26 @@ async function init() {
     if (e.key === 'Escape' && document.body.classList.contains('help-open')) document.body.classList.remove('help-open');
   });
   showHelp = buildHelp();
+  buildExamplesMenu();
+  window.addEventListener('hashchange', () => {
+    const id = location.hash.match(/^#example=([\w-]+)$/)?.[1];
+    if (id) openExample(id);
+  });
 
   let doc = null;
+  let example = false;
   const m = location.hash.match(/^#nb=(.+)$/);
   if (m) { try { doc = await unpack(m[1]); } catch { toast('Could not read the shared notebook in the link'); } }
+  const ex = location.hash.match(/^#example=([\w-]+)$/);
+  if (ex) {
+    try { doc = await fetchExample(ex[1]); example = true; } catch { toast(`Could not load the example “${ex[1]}”`); }
+  }
   if (!doc) { try { doc = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { doc = null; } }
   if (!doc || !doc.cells || doc.cells.length === 0) doc = { cells: WELCOME.map(([type, src]) => ({ type, src })) };
   load(doc);
   // Text cells start rendered.
-  for (const c of state.cells) if (c.type === 'text' && c.src.trim()) { c.editing = false; renderCell(c); }
-  if (new URLSearchParams(location.search).has('run')) runAll();
+  showRendered();
+  if (example || new URLSearchParams(location.search).has('run')) runAll();
 }
 
 init();
