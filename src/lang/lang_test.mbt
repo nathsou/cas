@@ -298,3 +298,32 @@ test "statements and comprehensions" {
   }
   inspect(defs, content="[total]")
 }
+
+///|
+test "generators and appends" {
+  inspect(
+    run(
+      #|nat() = { n = 1; while true { yield n; n += 1 } }
+      #|take(nat() |> select(isprime), 5)
+      #|up(n) = { for k in 1..n { yield k } }
+      #|sum(up(10))
+      #|f(n) = { xs = []; for k in up(n) { append(xs, k^2) }; xs }
+      #|f(4)
+      #|xs = [1]; ys = xs
+      #|append(xs, 2)
+      #|ys
+    ),
+    content=(
+      #|nat() := (defined)
+      #|[2, 3, 5, 7, 11]
+      #|up(n) := (defined)
+      #|55
+      #|f(n) := (defined)
+      #|[1, 4, 9, 16]
+      #|xs := [1]
+      #|ys := [1]
+      #|xs := [1, 2]
+      #|[1]
+    ),
+  )
+}

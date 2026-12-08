@@ -30,6 +30,7 @@ pub fn quote_ast(a : Ast) -> Expr {
       Fn("Lambda", [List(ps.map(p => Expr::Sym(p))), quote_ast(body)])
     ABlock(stmts, _) => quote_block(stmts, quote_ast)
     AAssign(_, x) | AUnpack(_, x) | AReturn(x) => quote_ast(x)
+    AYield(x) => Fn("yield", [quote_ast(x)])
     AFor(vars, iter, body) =>
       Fn("for", [List(vars.map(v => Expr::Sym(v))), quote_ast(iter), quote_ast(body)])
     AWhile(c, body) => Fn("while", [quote_ast(c), quote_ast(body)])

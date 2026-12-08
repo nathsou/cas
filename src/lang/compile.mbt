@@ -44,6 +44,7 @@ priv enum Code {
   KBreak
   KContinue
   KReturn(Code)
+  KYield(Code)
   // Anything else (lambdas, builtins that take their arguments
   // unevaluated) goes through the interpreter, with the variables in scope
   // (name and slot).
@@ -78,8 +79,12 @@ fn self_appends(a : Ast, out : Array[String]) -> Unit {
       }
       go(x)
     }
-    AAssign(_, x) | AUnpack(_, x) | ANeg(x) | APostfix(_, x) | AReturn(x) =>
-      go(x)
+    AAssign(_, x)
+    | AUnpack(_, x)
+    | ANeg(x)
+    | APostfix(_, x)
+    | AReturn(x)
+    | AYield(x) => go(x)
     ALambda(_, x) => go(x)
     ABlock(xs, _) | ACall(_, xs) | AList(xs) => xs.each(go)
     ABin(_, x, y) | AIndex(x, y) | AWhile(x, y) => {
@@ -134,6 +139,8 @@ struct CompiledFn {
   // Size of the frame: the slots, then the local variables of blocks.
   nframe : Int32
   body : Code
+  // Whether the body yields: a call gives an iterator (see iter.mbt).
+  generator : Bool
 }
 
 ///|
@@ -152,6 +159,7 @@ fn compile_fn(
   body : Ast,
 ) -> CompiledFn {
   let slots = params + extra
+  let generator = has_yield(body)
   let appended : Array[String] = []
   self_appends(body, appended)
   let next : Ctx = {
@@ -171,7 +179,13 @@ fn compile_fn(
   } else {
     compile_code(ABlock([body], true), scope, next)
   }
-  { slots, nparams: params.length(), nframe: next.val, body }
+  {
+    slots,
+    nparams: params.length(),
+    nframe: next.val,
+    body,
+    generator,
+  }
 }
 
 ///|
@@ -361,6 +375,7 @@ fn compile_code(
     ABreak => KBreak
     AContinue => KContinue
     AReturn(e) => KReturn(go(e))
+    AYield(e) => KYield(go(e))
   }
 }
 
@@ -435,7 +450,7 @@ fn assigned_names(stmts : Array[Ast]) -> Array[String] {
         walk(x)
         walk(y)
       }
-      ANeg(x) | APostfix(_, x) | AReturn(x) => walk(x)
+      ANeg(x) | APostfix(_, x) | AReturn(x) | AYield(x) => walk(x)
       ABlock(_, true) | ALambda(_, _) | AComp(_, _, _) => ()
       ANum(_) | AStr(_) | AIdent(_) | ABreak | AContinue => ()
     }
@@ -574,6 +589,10 @@ fn Session::exec_other(
       self.ret_value = self.exec(c, frame, f)
       raise EvalError(return_signal)
     }
+    KYield(c) => {
+      self.do_yield(self.exec(c, frame, f))
+      Str("")
+    }
     KAst(ast, scope, owned) => {
       for o in owned {
         frame[o] = @expr.zero
@@ -681,9 +700,9 @@ fn Session::exec_each(
           None => ()
         }
       }
-      each_value(self.apply(Sym("range"), vals), g)
+      self.each_value(self.apply(Sym("range"), vals), g)
     }
-    IValue(c) => each_value(self.exec(c, frame, f), g)
+    IValue(c) => self.each_value(self.exec(c, frame, f), g)
   }
 }
 

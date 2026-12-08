@@ -249,8 +249,11 @@ fn Session::data_first(
     | "foldlist"
     | "scan"
     | "any"
-    | "all" =>
-      if a.length() >= 2 && a[0] is List(_) && self.is_callable(a[1]) {
+    | "all"
+    | "takewhile" =>
+      if a.length() >= 2 &&
+        (a[0] is List(_) || is_iterator(a[0])) &&
+        self.is_callable(a[1]) {
         [a[1], a[0], ..a[2:]]
       } else {
         a
@@ -614,6 +617,9 @@ fn Session::builtin(
     None => ()
   }
   let a = self.data_first(name, a)
+  if a.iter().any(is_iterator) {
+    return self.iter_builtin(name, a)
+  }
   match self.la_builtin(name, a) {
     Some(v) => return v
     None => ()
@@ -1279,6 +1285,15 @@ fn Session::builtin(
         }
         _ => raise EvalError("select expects (predicate, list)")
       }
+    }
+    "range" if a.length() >= 2 && a[1] is Const("oo") => {
+      // a..oo: an iterator, counted as it is gone through.
+      arity(name, a, 2, 3)
+      let step = if a.length() == 3 { a[2] } else { Expr::int(1) }
+      if !(a[0] is (Num(_) | Float(_))) || !(step is (Num(_) | Float(_))) || bool_of(binop(">", step, Expr::int(0))) != Some(true) {
+        raise EvalError("range: an infinite range needs a number to start from and a positive step")
+      }
+      Fn("iterator", [Str("range"), a[0], step])
     }
     "range" => {
       arity(name, a, 1, 3)

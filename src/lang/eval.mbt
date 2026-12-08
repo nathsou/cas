@@ -36,6 +36,12 @@ pub struct Session {
   printed : Array[Expr]
   // The value of the `return` being carried out.
   mut ret_value : Expr
+  // Generators (see iter.mbt): the loop the running one yields to, whether
+  // the next call of a generator is to run its body, and a counter for
+  // the ids of the handlers.
+  mut yield_to : Handler?
+  mut gen_start : Bool
+  mut gen_count : Int
 }
 
 ///|
@@ -74,6 +80,9 @@ pub fn Session::new() -> Session {
     owned: [],
     printed: [],
     ret_value: Str(""),
+    yield_to: None,
+    gen_start: false,
+    gen_count: 0,
   }
 }
 
@@ -200,6 +209,8 @@ fn stray_signal(msg : String) -> String {
 pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
   self.top_env = Map([])
   self.owned.clear()
+  self.yield_to = None
+  self.gen_start = false
   self.run_stmt_kind(st) catch {
     EvalError(msg) => raise EvalError(stray_signal(msg))
   }
@@ -247,7 +258,8 @@ fn Session::run_stmt_kind(self : Session, st : Stmt) -> Outcome raise EvalError 
 /// the body of an if: statements, rather than an expression.
 fn imperative(a : Ast) -> Bool {
   match a {
-    AFor(_, _, _) | AWhile(_, _) | AReturn(_) | ABreak | AContinue => true
+    AFor(_, _, _) | AWhile(_, _) | AReturn(_) | AYield(_) | ABreak | AContinue =>
+      true
     ABlock(stmts, false) =>
       stmts.iter().any(s => s is (AAssign(_, _) | AUnpack(_, _)) || imperative(s))
     ABlock(xs, true) | ACall(_, xs) | AList(xs) => xs.iter().any(imperative)
@@ -379,6 +391,10 @@ fn Session::eval_other(
     AReturn(e) => {
       self.ret_value = self.eval(e, env)
       raise EvalError(return_signal)
+    }
+    AYield(e) => {
+      self.do_yield(self.eval(e, env))
+      Str("")
     }
     ABin(op, a, b) => self.eval_bin(op, a, b, env)
     ACall(name, args) => self.call(name, args, env)
@@ -592,7 +608,7 @@ fn Session::each(
       None => ()
     }
   }
-  each_value(self.eval(iter, env), f)
+  self.each_value(self.eval(iter, env), f)
 }
 
 ///|
@@ -608,28 +624,6 @@ fn count_range(
       return
     }
     i += st
-  }
-}
-
-///|
-fn each_value(v : Expr, f : (Expr) -> Bool raise EvalError) -> Unit raise EvalError {
-  match v {
-    List(xs) =>
-      for x in xs {
-        if !f(x) {
-          return
-        }
-      }
-    Str(s) =>
-      for c in s {
-        if !f(Str(c.to_string())) {
-          return
-        }
-      }
-    _ =>
-      raise EvalError(
-        "for: \{@expr.to_text(v)} is not a list or a range to go through",
-      )
   }
 }
 
@@ -1173,12 +1167,19 @@ fn Session::step(self : Session, call : Tail) -> Tail raise EvalError {
           "\{fname} expects \{cf.nparams} argument(s), got \{vals.length()}",
         )
       }
+      if self.generator_call(cf, Sym(fname), vals) is Some(it) {
+        return Done(it)
+      }
       self.run_body(cf, frame_for(vals, cf))
     }
     CallLambda(Sym(fname), vals) => CallFn(fname, vals)
     CallLambda(f, vals) =>
       match self.closure_of(f, vals) {
-        Some((cf, frame)) => self.run_body(cf, frame_for(frame, cf))
+        Some((cf, frame)) =>
+          match self.generator_call(cf, f, vals) {
+            Some(it) => Done(it)
+            None => self.run_body(cf, frame_for(frame, cf))
+          }
         None => Done(apply_lambda(f, vals))
       }
   }

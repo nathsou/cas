@@ -299,7 +299,7 @@ const BUILTINS = new Set(docFor.keys());
 const TYPE_DOCS = new Map(JSON.parse(K.kernel_doc_types()));
 const baseTypes = (t) => (!t ? [] : TYPE_DOCS.has(t) ? [t] : t.split(' | '));
 const CONSTANTS = new Set(FN_DOCS.filter((d) => d.group === 'Constants').flatMap((d) => [d.name, ...d.aliases]));
-const KEYWORDS = new Set(['for', 'in', 'else', 'break', 'continue', 'return', 'and', 'or', 'not']);
+const KEYWORDS = new Set(['for', 'in', 'else', 'break', 'continue', 'return', 'yield', 'and', 'or', 'not']);
 const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+(?:\.(?![A-Za-z_Ͱ-Ͽ.])\d*)?(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|\|>|==|!=|<=|>=|\*\*|\.\.|[-+*/^=<>!'(),;[\]{}.])/g;
 
 /** Highlighted HTML of `src`, with a caret marker and an error mark if given. */

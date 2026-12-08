@@ -133,6 +133,7 @@ seq, map, select
 - *f* can be a lambda (`t -> t^2`), a builtin function name (`sin`), or a function you defined.
 - `map` does not descend into nested lists: *f* receives each element, lists included.
 - Many functions thread over lists on their own: `sin([0, pi])` works without `map`.
+- On an iterator, `map` gives an iterator whose values are computed as it is gone through (see Iterators in Programming).
 
 ### Examples
 #### Basic examples
@@ -192,6 +193,7 @@ select, fold, seq, nest
 - The test may give `true`/`false`, or a comparison or equation that can be decided, such as `t > 2` or `mod(t, 3) == 0`.
 - A condition that cannot be decided (because of a symbol) counts as false.
 - `filter` is an alias.
+- On an iterator, `select` gives an iterator of the values that pass, computed as it is gone through.
 
 ### Examples
 #### Basic examples
@@ -378,6 +380,7 @@ flatten, total
 
 ### Details
 - Same as `xs[1]`; an empty list gives an error.
+- On an iterator, `first(it)` stops it after its first value: `first(1..oo |> select(n -> n^2 > 50))` is `8`.
 
 ### Examples
 #### Basic examples
@@ -608,6 +611,7 @@ sum, fold, length
 ### Details
 - If *xs* has fewer than *n* elements, all of them are given.
 - The slice `xs[a..b]` gives the elements from position *a* to *b*. Negative positions count from the end: `xs[-3..-1]` is the same as `take(xs, -3)`.
+- On an iterator, `take(it, n)` stops it after *n* values, so it works on infinite iterators: `take(1..oo |> select(isprime), 3)` is `[2, 3, 5]`.
 
 ### Examples
 #### Basic examples
@@ -648,6 +652,9 @@ drop, first, last, rest
 `drop(xs, n)` gives *xs* without its first *n* elements.
 
 `drop(xs, -n)` gives *xs* without its last *n* elements.
+
+### Details
+- On an iterator, `drop(it, n)` gives an iterator that skips the first *n* values.
 
 ### Examples
 #### Basic examples
@@ -1059,12 +1066,67 @@ counts = [0, 0, 0, 0]
 append, take
 
 
+## takewhile
+
+`takewhile(p, xs)` gives the elements of *xs* from the start for which *p* is true, up to the first for which it is false.
+
+### Details
+- `xs |> takewhile(p)` and `xs.takewhile(p)` give the list first.
+- On an iterator, `takewhile` gives an iterator, and stops the one it goes through at the first value for which *p* is false: it can end an infinite iterator.
+
+### Examples
+#### Basic examples
+```
+> takewhile(x -> x < 3, [1, 2, 3, 1])
+[1, 2]
+> [1, 4, 9, 16, 25] |> takewhile(s -> s < 10)
+[1, 4, 9]
+```
+#### Scope
+On an infinite iterator:
+```
+> 1..oo |> map(n -> n!) |> takewhile(f -> f < 10^6) |> list
+[1, 2, 6, 24, 120, 720, 5040, 40320, 362880]
+```
+
+### See also
+take, select, list
+
+## list
+
+`list(it)` gives the list of the values of the iterator *it*.
+
+### Details
+- An iterator is what a function with `yield` gives when called, or `a..oo`, or `map`, `select`, `takewhile`, `drop` and `enumerate` applied to an iterator.
+- Functions that expect a list, such as `sum` or `length`, take the list of an iterator's values themselves; `list` makes that list explicit.
+- An infinite iterator gives an error after a million values: use `take` instead.
+- Given a list, `list` gives it unchanged.
+
+### Examples
+#### Basic examples
+```
+> countdown(n) = { while n > 0 { yield n; n -= 1 } }
+countdown(n) = (defined)
+> list(countdown(5))
+[5, 4, 3, 2, 1]
+```
+#### Properties and relations
+`take` stops an infinite iterator:
+```
+> take(1..oo |> select(isprime), 8)
+[2, 3, 5, 7, 11, 13, 17, 19]
+```
+
+### See also
+take, takewhile, first
+
 ## enumerate
 
 `enumerate(xs)` gives the elements of *xs* with their positions: `[[1, x1], [2, x2], …]`.
 
 ### Details
 - In a for loop, `for [k, x] in enumerate(xs)` goes through the positions and the elements together.
+- On an iterator, `enumerate` gives an iterator of the pairs.
 
 ### Examples
 #### Basic examples

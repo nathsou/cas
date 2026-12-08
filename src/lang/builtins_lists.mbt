@@ -195,6 +195,21 @@ fn Session::list_builtin(
       xs[j] = a[2]
       List(xs)
     }
+    "list" => {
+      arity(name, a, 1, 1)
+      List(list_arg(a[0], name))
+    }
+    "takewhile" => {
+      arity(name, a, 2, 2)
+      let out : Array[Expr] = []
+      for x in list_arg(a[1], name) {
+        if !condition(self.apply(a[0], [x]), name) {
+          break
+        }
+        out.push(x)
+      }
+      List(out)
+    }
     "enumerate" => {
       arity(name, a, 1, 1)
       List(list_arg(a[0], name).mapi((i, x) => List([Expr::int(i + 1), x])))

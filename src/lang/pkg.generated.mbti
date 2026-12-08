@@ -73,6 +73,7 @@ pub(all) enum Ast {
   ABreak
   AContinue
   AReturn(Ast)
+  AYield(Ast)
 }
 
 #derive(Eq, Hash)
@@ -94,6 +95,8 @@ pub(all) struct FnDoc {
   desc : String
   example : String
 }
+
+type Handler
 
 type LambdaCode
 
@@ -119,6 +122,9 @@ pub struct Session {
   owned : Array[(Map[String, @expr.Expr], String, @expr.Expr)]
   printed : Array[@expr.Expr]
   mut ret_value : @expr.Expr
+  mut yield_to : Handler?
+  mut gen_start : Bool
+  mut gen_count : Int32
 }
 pub fn Session::apply(Self, @expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise EvalError
 pub fn Session::defined_names(Self) -> Array[String]

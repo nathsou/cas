@@ -224,6 +224,8 @@ let doc_source : String =
   #|appended(xs: list, x: expr) | A new list: xs with x added at the end; xs itself is unchanged. | appended([1, 2], 3) |
   #|replace_at(xs: list, k: integer, x: expr) | xs with its k-th element replaced by x; xs[k] = x in a program. | replace_at([1, 2, 3], 2, x) |
   #|enumerate(xs: list) | The elements with their positions: [[1, x1], [2, x2], …]. | enumerate([a, b, c]) |
+  #|takewhile(p: function, xs: list) | The elements from the start for which p is true, up to the first for which it is false; lazy on an iterator. | takewhile(x -> x < 3, [1, 2, 3, 1]) |
+  #|list(it: iterator) | The list of the values an iterator gives. | list(1..5) |
   #|prepend(xs: list, x: expr) | Add x at the start of the list in the variable xs, and give the new list. | xs = [1, 2]; prepend(xs, 0) |
   #|prepended(xs: list, x: expr) | A new list: xs with x added at the start; xs itself is unchanged. | prepended([1, 2], 0) |
   #|partition(xs: list, n: integer, step?: integer) | Consecutive pieces of n elements; with a step, overlapping windows. | partition(range(7), 3) | chunks

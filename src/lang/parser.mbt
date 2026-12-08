@@ -237,6 +237,8 @@ pub(all) enum Ast {
   ABreak
   AContinue
   AReturn(Ast)
+  // yield value, in a function that then gives an iterator
+  AYield(Ast)
 } derive(Eq, Hash)
 
 ///|
@@ -257,7 +259,7 @@ fn assignable_locally(name : String) -> Bool {
 ///|
 /// Words of the language that are not names.
 fn is_keyword(name : String) -> Bool {
-  name is ("for" | "in" | "else" | "break" | "continue" | "return")
+  name is ("for" | "in" | "else" | "break" | "continue" | "return" | "yield")
 }
 
 ///|
@@ -554,7 +556,8 @@ fn count_placeholders(a : Ast) -> Int {
       }
       k
     }
-    AAssign(_, x) | AUnpack(_, x) | AReturn(x) => count_placeholders(x)
+    AAssign(_, x) | AUnpack(_, x) | AReturn(x) | AYield(x) =>
+      count_placeholders(x)
     AFor(_, x, y) | AWhile(x, y) => count_placeholders(x) + count_placeholders(y)
     AComp(body, clauses, _) =>
       clauses.iter().fold(init=count_placeholders(body), (k, c) => match c {
@@ -841,6 +844,10 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
       } else {
         AReturn(self.parse_expr())
       }
+    }
+    TIdent("yield") => {
+      self.advance() |> ignore
+      AYield(self.parse_expr())
     }
     TIdent("if") if self.keyword_form() => self.parse_if()
     TIdent("while") if self.keyword_form() => {

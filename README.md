@@ -147,6 +147,19 @@ collatz(n) = {
 for [k, p] in enumerate(primes(10)) { print(k, p) }
 ```
 
+`append(xs, x)` adds to the list in *xs* (`appended` gives a new list instead). Other variables that held the list keep their value, and in a loop the list is extended in place when nothing else holds it, so building a list one element at a time takes linear time.
+
+A function with `yield` in its body is a generator: calling it gives an iterator, whose values are produced one at a time as a loop, a comprehension or a function goes through it. Nothing is stored, and `take`, `first`, `break` or `return` stop the generator where it is, so iterators can be infinite. `map`, `select`, `takewhile`, `drop` and `enumerate` on an iterator give another lazy iterator, and `a..oo` counts without end.
+
+```
+naturals() = { n = 1; while true { yield n; n += 1 } }
+naturals() |> select(isprime) |> take(5)             # [2, 3, 5, 7, 11]
+evens(it) = { for x in it { if mod(x, 2) == 0 { yield x } } }
+first(evens(1..oo |> map(n -> n^3 + 1)) |> drop(2))  # 126
+```
+
+The body of a generator runs inside the loop that goes through it: each `yield` calls the loop's body directly, so a generator costs about as much as the loop would with the values computed inline, with no thread, queue or intermediate list.
+
 Statements are compiled like the rest: the variables a body assigns get slots in the function's frame, so a `for` loop over a range runs 1.5 to 2 times as fast as the same loop written as tail recursion.
 
 Pipes and method calls avoid nested parentheses. `x |> f(a)` and `x.f(a)` are both `f(x, a)`. `_` puts the value elsewhere: `pi |> N(_, 50)`. A line that starts with `|>` or `.f` continues the one before it. `map`, `select`, `fold`, `nest` and `while` also accept the data first.
@@ -182,7 +195,7 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Statistics | `mean` `median` `mode` `variance` `stdev` `quantile` `quartiles` `covariance` `correlation` `geometric_mean` `harmonic_mean` `standardize` `fit` `bin_counts` `histogram`; distributions `normal` `uniform` `exponential` `poisson` `binomial_distribution` with `pdf` `cdf` and `random(d, n)` |
 | Special functions | `gamma` `erf` `erfc` `zeta` `digamma` `polygamma` `beta` `lambertw` `Si` `Ci` `Ei` `li` `elliptic_k` `elliptic_e` `besselj` `bessely` `besseli` `besselk` `bernoulli`, the constant `euler_gamma`; exact values, derivatives, integrals and sums, and any number of digits with `N` |
 | Random numbers | `random` `randint` `seed` `shuffle` (xoshiro128**, seeded per session) |
-| Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `sortby` `flatten` `join` `total` `max` `min` `take` `drop` `xs[a..b]` `zip` `count` `position` `unique` `tally` `any` `all` `append` `prepend` `appended` `prepended` `partition` `argmax` `argmin` `differences` `accumulate` `rotate` `groupby` |
+| Lists | `seq` `range` `map` `select` `fold` `foldlist` `length` `first` `last` `rest` `reverse` `sort` `sortby` `flatten` `join` `total` `max` `min` `take` `drop` `xs[a..b]` `zip` `count` `position` `unique` `tally` `any` `all` `append` `prepend` `appended` `prepended` `list` `takewhile` `partition` `argmax` `argmin` `differences` `accumulate` `rotate` `groupby` |
 | Sets | `union` `intersection` `complement` `symdiff` `subset` `member` |
 | Combinatorics | `permutations` `combinations` `subsets` `tuples` `cartesian` `stirling1` `stirling2` `bell` `catalan` `partitions` `integer_partitions` `multinomial` `subfactorial` `factorial2` `pochhammer` `falling_factorial` `harmonic` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |

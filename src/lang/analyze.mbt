@@ -64,7 +64,8 @@ fn collect_uses(a : Ast, bound : Array[String], out : Array[String]) -> Unit {
         }
       }
     }
-    AAssign(_, x) | AUnpack(_, x) | AReturn(x) => collect_uses(x, bound, out)
+    AAssign(_, x) | AUnpack(_, x) | AReturn(x) | AYield(x) =>
+      collect_uses(x, bound, out)
     AFor(vars, iter, body) => {
       collect_uses(iter, bound, out)
       collect_uses(body, bound + vars, out)

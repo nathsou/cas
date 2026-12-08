@@ -8,6 +8,7 @@ A program is a sequence of statements, one per line or separated by `;`. A state
 - `if(c, a, b)` chooses; recursion and `while` repeat. A call that is the last thing a function does (a **tail call**) runs in a loop, so tail recursion has no depth limit.
 - `{ … }` is a **block**: statements on separate lines or separated by `;`, with variables and functions local to the block. Its value is that of its last statement.
 - `if c { … } else { … }`, `for x in xs { … }` and `while c { … }` are the usual **statements**, with `break`, `continue` and `return`. `[e for x in xs if c]` is a **list comprehension**, and `{e for x in xs}` and `{a, b, c}` are **sets**.
+- A function with `yield` in its body is a **generator**: calling it gives an **iterator**, whose values are made one at a time as a loop goes through them.
 - `x |> f(a)` is a **pipe**: it is `f(x, a)`, so that steps read from left to right instead of from the inside out. `x.f(a)` is the same as a **method call**.
 
 With recursion or `while`, the language is Turing complete. Loops are limited to a million steps by default, so that a mistake ends with an error rather than a hang: `maxsteps` changes the limit.
@@ -191,6 +192,55 @@ n = 2 and n! = 2
 n = 3 and n! = 6
 n = 4 and n! = 24
 ```
+
+### Iterators
+
+A function whose body has `yield v` is a **generator**. Calling it does not run its body but gives an **iterator**: a value that stands for the values the body yields. A `for` loop, a comprehension or a function going through the iterator runs the body, and each `yield` hands its value to the loop right away, without building a list. `take(it, n)` gives the first *n* values and `first(it)` the first; the generator stops there, so an iterator can be infinite:
+```
+> naturals() = {
+|   n = 1
+|   while true { yield n; n += 1 }
+| }
+naturals() = (defined)
+> naturals()
+iterator(naturals())
+> take(naturals(), 5)
+[1, 2, 3, 4, 5]
+> fibs() = {
+|   [a, b] = [0, 1]
+|   while true { yield a; [a, b] = [b, a + b] }
+| }
+fibs() = (defined)
+> first(fibs() |> select(t -> t > 1000))
+1597
+```
+A generator can go through another iterator, so that steps chain without building intermediate lists, and it can call itself:
+```
+> evens(it) = { for x in it { if mod(x, 2) == 0 { yield x } } }
+evens(it) = (defined)
+> take(evens(1..oo |> map(n -> n^2 + 1)), 5)
+[2, 10, 26, 50, 82]
+> ruler(n) = {
+|   if n > 0 {
+|     for x in ruler(n - 1) { yield x }
+|     yield n
+|     for x in ruler(n - 1) { yield x }
+|   }
+| }
+ruler(n) = (defined)
+> list(ruler(3))
+[1, 2, 1, 3, 1, 2, 1]
+```
+`map`, `select`, `takewhile`, `drop` and `enumerate` on an iterator give another iterator, computed as it is gone through; `a..oo` counts from *a* without end. Other functions, such as `sum` or `length`, take the list of all the values, as `list(it)` gives it:
+```
+> 1..oo |> select(isprime) |> map(p -> p^2) |> take(5)
+[4, 9, 25, 49, 121]
+> 1..oo |> map(n -> n^2) |> takewhile(s -> s < 50) |> sum
+140
+> for k in 1..oo { if 2^k > 10^6 { print(k); break } }
+20
+```
+The values are computed again each time the iterator is gone through. Going through an infinite iterator without stopping ends with an error after a million values, as a `while` loop does.
 
 ### Pipes and method calls
 
