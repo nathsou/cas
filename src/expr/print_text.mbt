@@ -192,6 +192,11 @@ fn text_prec(e : Expr, ctx : Int32) -> String {
       let xs = text_prec(x, prec_pow + 1)
       paren_if(bs + "^" + xs, ctx > prec_pow)
     }
+    Fn("bigfloat", [Num(m), Num(k)]) =>
+      match k.to_int() {
+        Some(k) => format_bigfloat(m.num(), k)
+        None => "bigfloat"
+      }
     Fn("factorial", [x]) => text_prec(x, prec_atom) + "!"
     Fn("Lambda", [List(ps), body, ..]) => {
       let head = if ps.length() == 1 {

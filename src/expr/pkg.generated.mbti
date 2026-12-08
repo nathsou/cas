@@ -12,6 +12,8 @@ pub fn add(Array[Expr]) -> Expr
 
 pub fn add2(Expr, Expr) -> Expr
 
+pub fn bigfloat_to_double(@num.Integer, Int32) -> Double
+
 pub fn cexp(Cpx) -> Cpx
 
 pub fn cgamma(Cpx) -> Cpx
@@ -54,6 +56,8 @@ pub fn evalf(Expr) -> Expr
 
 pub fn exp(Expr) -> Expr
 
+pub fn format_bigfloat(@num.Integer, Int32) -> String
+
 pub fn format_double(Double, digits? : Int32) -> String
 
 pub fn free_symbols(Expr) -> Array[String]
@@ -69,6 +73,8 @@ pub fn has(Expr, Expr) -> Bool
 pub fn has_fn(Expr, String) -> Bool
 
 pub fn has_symbol(Expr, String) -> Bool
+
+pub fn high_precision(Expr, Int32) -> Expr raise BigFloatError
 
 pub let imag : Expr
 
@@ -112,6 +118,8 @@ pub fn rebuild(Expr, Array[Expr]) -> Expr
 
 pub fn rel(String, Expr, Expr) -> Expr
 
+pub fn settle_bigfloats(Expr) -> Expr raise BigFloatError
+
 pub fn sin(Expr) -> Expr
 
 pub fn size(Expr) -> Int32
@@ -145,6 +153,9 @@ pub let two : Expr
 pub let zero : Expr
 
 // Errors
+pub(all) suberror BigFloatError {
+  BigFloatError(String)
+}
 
 // Types and methods
 pub(all) enum Box {

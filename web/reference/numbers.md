@@ -21,10 +21,15 @@ Rounding to integers is done by `floor`, `ceil`, `round` and `trunc` (see Elemen
 
 `N(e)` gives the numerical value of *e*, as floats.
 
+`N(e, d)` gives the numerical value of *e* to *d* significant digits.
+
 ### Details
 - Every exact number in *e* is replaced by a float: rationals, constants such as $\pi$ and $e$, and functions of numbers (`sqrt(2)`, `sin(1)`, `gamma(1/3)`). Complex values are given as $a + bi$.
 - Symbols stay: `N(x + 1/3)` is $x + 0.333\ldots$; integer exponents stay exact.
-- The precision is that of IEEE doubles, about 15 significant digits; there is no arbitrary precision. Values beyond about $1.8\times 10^{308}$ overflow to `oo`.
+- Without *d*, the precision is that of IEEE doubles, about 15 significant digits. Values beyond about $1.8\times 10^{308}$ overflow to `oo`.
+- With *d* (from 1 to 100000), the value is computed in decimal arithmetic at increasing working precision until two precisions agree on more than *d* digits, so every digit shown is correct, apart from the rounding of the last one. Rationals, $\pi$, $e$, powers, roots, `exp`, `log`, the trigonometric and hyperbolic functions and their inverses, `abs` and `atan2` are available; other functions, such as `gamma`, give an error.
+- A high-precision number keeps its precision in later arithmetic: `N(pi, 30)^2` is computed to 30 digits. Combined with a float, it becomes a float. `floor`, `ceil`, `round` and `trunc` of it give exact integers, as long as the digits before the point are all known. Comparisons decide by value.
+- A value that is 0 to every precision tried is given as 0.
 - Threads over lists and equations.
 - `evalf`, `float` and `numeric` are aliases.
 
@@ -35,6 +40,13 @@ Rounding to integers is done by `floor`, `ceil`, `round` and `trunc` (see Elemen
 3.14159265358979
 > N(1/7)
 0.142857142857143
+```
+Many digits:
+```
+> N(pi, 50)
+3.1415926535897932384626433832795028841971693993751
+> N(sqrt(2), 30)
+1.41421356237309504880168872421
 ```
 #### Scope
 Functions of numbers:
@@ -65,6 +77,45 @@ Lists and equations:
 > N(x = 1/3)
 x = 0.333333333333333
 ```
+High precision, with complex values and symbols:
+```
+> N(exp(I pi/3), 20)
+0.50000000000000000000 + 0.86602540378443864676*I
+> N(x + E, 25)
+x + 2.718281828459045235360287
+```
+Arithmetic keeps the precision. A high-precision number is a decimal, not the exact value it came from: $\sin a$ is not 0 but $\pi - a$, to 25 digits:
+```
+> a = N(pi, 25);
+> a^2
+9.869604401089358618834489
+> floor(a*10^20)
+314159265358979323846
+> sin(a)
+3.832795028841971693993751e-25
+```
+#### Applications
+Ramanujan's constant is very close to an integer, which doubles cannot show:
+```
+> N(exp(pi sqrt(163)))
+2.62537412640768e17
+> N(exp(pi sqrt(163)), 40)
+262537412640768743.9999999999992500725972
+> N(exp(pi sqrt(163)) - 262537412640768744, 15)
+-7.49927402801814e-13
+```
+The first 30 digits of $\pi$, as a list. A few extra digits make sure that the last one is not rounded up:
+```
+> digits(floor(N(pi, 35)*10^29))
+[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3, 2, 3, 8, 4, 6, 2, 6, 4, 3, 3, 8, 3, 2, 7]
+```
+Catastrophic cancellation, avoided:
+```
+> N(sqrt(10^20 + 1) - 10^10)
+0.0
+> N(sqrt(10^20 + 1) - 10^10, 15)
+5.00000000000000e-11
+```
 #### Properties and relations
 Floats are contagious: a float in a sum or product turns the exact numbers next to it into floats. Symbols stay:
 ```
@@ -83,10 +134,17 @@ Floats are contagious: a float in a sum or product turns the exact numbers next 
 0.746824132812427
 ```
 #### Possible issues
-Only double precision is available:
+Not every function is available at high precision:
 ```
-> N(pi, 50)
-Error: N: numbers are IEEE doubles, with about 15 significant digits; other precisions are not available
+> N(gamma(1/3), 20)
+Error: N: gamma is not available at high precision
+```
+A float limits the precision of what it touches:
+```
+> N(pi, 30) + 0.5
+3.64159265358979
+> N(pi, 30) + 1/2
+3.64159265358979323846264338328
 ```
 Large exact numbers overflow:
 ```

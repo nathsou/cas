@@ -353,6 +353,10 @@ fn integer_part(name : String, x : Expr) -> Expr? {
       if free_symbols(x).length() > 0 || x is (List(_) | Rel(_, _, _)) {
         return None
       }
+      match bigfloat_integer_part(name, x) {
+        Some(_) as r => return r
+        None => ()
+      }
       guard to_double(evalf(x)) is Some(v) &&
         !v.is_nan() &&
         !v.is_inf() &&

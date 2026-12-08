@@ -6,6 +6,8 @@
 fn kind_rank(e : Expr) -> Int32 {
   match e {
     Num(_) | Float(_) => 0
+    // High-precision numbers sort with the numbers: 3.14…*x.
+    Fn("bigfloat", _) => 1
     Const(_) => 1
     Sym(_) => 2
     Pow(_, _) => 2

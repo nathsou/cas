@@ -18,6 +18,9 @@ pub fn evalf(e : Expr) -> Expr {
     Some(v) => return Float(v)
     None => ()
   }
+  if e is Fn("bigfloat", [Num(m), Num(k)]) {
+    return Float(bigfloat_to_double(m.num(), k.to_int().unwrap_or(0)))
+  }
   evalf_node(map_children(e, evalf))
 }
 
@@ -67,6 +70,8 @@ fn evalf_node(x : Expr) -> Expr {
       Num(r) => Float(r.to_double())
       Const("pi") => Float(pi_double)
       Const("E") => Float(e_double)
+      Fn("bigfloat", [Num(m), Num(k)]) =>
+        Float(bigfloat_to_double(m.num(), k.to_int().unwrap_or(0)))
       Fn(name, args) if args.iter().all(a => a is (Float(_) | Num(_))) =>
         match func(name, args) {
           Float(_) as v => v
@@ -100,6 +105,10 @@ pub fn compile_real(e : Expr, xvar : String) -> (Double) -> Double {
       _ => v
     }
     Float(f) => _ => f
+    Fn("bigfloat", [Num(m), Num(k)]) => {
+      let v = bigfloat_to_double(m.num(), k.to_int().unwrap_or(0))
+      _ => v
+    }
     Const("pi") => _ => pi_double
     Const("E") => _ => e_double
     Sym(s) => if s == xvar { x => x } else { _ => @double.not_a_number }

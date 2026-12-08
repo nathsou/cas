@@ -180,7 +180,7 @@ let doc_source : String =
   #|gamma(x: expr) | Gamma function. | gamma(1/2) |
   #|erf(x: expr) | Error function. | N(erf(1)) |
   #|# Numbers
-  #|N(e: expr) | Floating-point value (IEEE double). | N(pi) | evalf, float, numeric
+  #|N(e: expr, digits?: integer) | Numeric value: an IEEE double, or with digits, that many correct significant digits. | N(pi, 30) | evalf, float, numeric
   #|max(x: number | list, ...) | Largest of numbers, or of a list. | max(3, 7, 5) |
   #|min(x: number | list, ...) | Smallest of numbers, or of a list. | min([3, 7, 5]) |
   #|# Random numbers

@@ -151,7 +151,7 @@ pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
       if constant(name) is Some(_) {
         raise EvalError("cannot assign to the constant '\{name}'")
       }
-      let v = self.eval(rhs, Map([]))
+      let v = settle(self.eval(rhs, Map([])))
       self.vars[name] = v
       self.funcs.remove(name)
       Assigned(name, v)
@@ -173,7 +173,15 @@ pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
       self.quote_user = false
       Defined(name, params, shown)
     }
-    ExprStmt(e) => Value(self.eval(e, Map([])))
+    ExprStmt(e) => Value(settle(self.eval(e, Map([]))))
+  }
+}
+
+///|
+/// Arithmetic with high-precision numbers (see @expr.settle_bigfloats).
+fn settle(v : Expr) -> Expr raise EvalError {
+  @expr.settle_bigfloats(v) catch {
+    @expr.BigFloatError(msg) => raise EvalError(msg)
   }
 }
 

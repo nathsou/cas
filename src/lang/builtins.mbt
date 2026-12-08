@@ -966,9 +966,14 @@ fn Session::builtin(
     "N" | "evalf" | "float" | "numeric" => {
       arity(name, a, 1, 2)
       if a.length() == 2 {
-        raise EvalError(
-          "\{name}: numbers are IEEE doubles, with about 15 significant digits; other precisions are not available",
-        )
+        let d = match a[1].as_int() {
+          Some(d) if d >= 1 && d <= 100000 => d
+          _ =>
+            raise EvalError(
+              "\{name}: the number of digits must be an integer from 1 to 100000",
+            )
+        }
+        return thread(a[0], v => high_precision_value(v, d))
       }
       thread(a[0], v => @expr.evalf(v))
     }
@@ -1546,5 +1551,24 @@ fn Session::builtin(
             None => @expr.func(name, a)
           }
       }
+  }
+}
+
+///|
+/// N(v, d), with complex values split into their real and imaginary parts.
+fn high_precision_value(v : Expr, d : Int) -> Expr raise EvalError {
+  let closed = @expr.free_symbols(v).length() == 0
+  if closed && @expr.has(v, Const("I")) {
+    match @calc.split_complex(v) {
+      Some((re, im)) => {
+        let r = high_precision_value(re, d)
+        let i = high_precision_value(im, d)
+        return @expr.add([r, @expr.mul([i, Const("I")])])
+      }
+      None => ()
+    }
+  }
+  @expr.high_precision(v, d) catch {
+    @expr.BigFloatError(msg) => raise EvalError("N: \{msg}")
   }
 }
