@@ -26,6 +26,7 @@ true
 `union(xs)` gives the elements of *xs* sorted and without repetitions.
 
 ### Details
+- `{a, b, c}` is `union([a, b, c])`, and `{e for x in xs}` the set of the values of *e*.
 - $A \cup B$. For a list without repetitions in its own order, use `unique`.
 
 ### Examples
@@ -162,6 +163,7 @@ member, intersection
 `member(x, xs)` is true when *x* is an element of *xs*: $x \in X$.
 
 ### Details
+- `x in xs` is `member(x, xs)`.
 - `elem` is an alias.
 
 ### Examples

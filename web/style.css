@@ -32,6 +32,7 @@
   --tk-fn: #7e22ce;
   --tk-const: #be185d;
   --tk-op: #555b66;
+  --tk-keyword: #0f766e;
   --shadow: 0 12px 30px rgb(20 23 28 / .14);
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
@@ -47,7 +48,7 @@
     --accent-soft: #1e2740; --on-accent: #0f1115; --ok: #6ee7a0; --ok-soft: #14271d; --ok-dot: #4ade80; --warn: #f0c560;
     --warn-line: #a07d22; --warn-soft: #2a2414; --busy: #f59e0b; --error: #ff8a80; --error-soft: #2d1d1d; --error-line: #5c2b2b;
     --code-bg: #13161b; --tk-comment: #7d838c; --tk-string: #8bd18b; --tk-number: #f5b971; --tk-builtin: #8fb0ff;
-    --tk-fn: #c4a7ff; --tk-const: #ff8fb5; --tk-op: #aab1bb; --shadow: 0 12px 30px rgb(0 0 0 / .5);
+    --tk-fn: #c4a7ff; --tk-const: #ff8fb5; --tk-op: #aab1bb; --tk-keyword: #5eead4; --shadow: 0 12px 30px rgb(0 0 0 / .5);
     color-scheme: dark;
   }
 }
@@ -57,7 +58,7 @@
   --accent-soft: #1e2740; --on-accent: #0f1115; --ok: #6ee7a0; --ok-soft: #14271d; --ok-dot: #4ade80; --warn: #f0c560;
   --warn-line: #a07d22; --warn-soft: #2a2414; --busy: #f59e0b; --error: #ff8a80; --error-soft: #2d1d1d; --error-line: #5c2b2b;
   --code-bg: #13161b; --tk-comment: #7d838c; --tk-string: #8bd18b; --tk-number: #f5b971; --tk-builtin: #8fb0ff;
-  --tk-fn: #c4a7ff; --tk-const: #ff8fb5; --tk-op: #aab1bb; --shadow: 0 12px 30px rgb(0 0 0 / .5);
+  --tk-fn: #c4a7ff; --tk-const: #ff8fb5; --tk-op: #aab1bb; --tk-keyword: #5eead4; --shadow: 0 12px 30px rgb(0 0 0 / .5);
   color-scheme: dark;
 }
 
@@ -309,6 +310,7 @@ body.focus-mode .strip { display: none; }
 .tk-fn { color: var(--tk-fn); }
 .tk-const { color: var(--tk-const); }
 .tk-op { color: var(--tk-op); }
+.tk-keyword { color: var(--tk-keyword); font-weight: 600; }
 .tk-error { text-decoration: underline wavy var(--error); text-underline-offset: 3px; text-decoration-skip-ink: none; }
 .tk-error-end { display: inline-block; width: .6em; }
 .caret-mark { display: inline-block; width: 0; height: 1em; }

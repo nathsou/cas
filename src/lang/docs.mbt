@@ -221,6 +221,8 @@ let doc_source : String =
   #|any(f?: function, xs: list) | True when f is true for some element; any(xs) when some element is true. | any(isprime, [4, 6, 7]) |
   #|all(f?: function, xs: list) | True when f is true for every element; all(xs) when every element is true. | all(t -> t > 0, [1, 2, 3]) |
   #|append(xs: list, x: expr) | xs with x added at the end. | append([1, 2], 3) |
+  #|replace_at(xs: list, k: integer, x: expr) | xs with its k-th element replaced by x; xs[k] = x in a program. | replace_at([1, 2, 3], 2, x) |
+  #|enumerate(xs: list) | The elements with their positions: [[1, x1], [2, x2], …]. | enumerate([a, b, c]) |
   #|prepend(xs: list, x: expr) | xs with x added at the start. | prepend([1, 2], 0) |
   #|partition(xs: list, n: integer, step?: integer) | Consecutive pieces of n elements; with a step, overlapping windows. | partition(range(7), 3) | chunks
   #|sortby(xs: list, f: function) | The elements sorted by the values of f. | sortby([-3, 1, -2], abs) | sort_by
@@ -303,6 +305,7 @@ let doc_source : String =
   #|# Output and control
   #|latex(e: expr) | LaTeX source of an expression. | latex(x^2/2) | tex
   #|text(e: expr) | Plain-text form of an expression, as a string. | text(x^2/2) | string
+  #|print(e: expr, ...) | Show values as outputs of the cell, from inside a loop or function; several are joined by spaces. | print("x =", 3) |
   #|if(cond: condition, a: expr, b?: expr) | a when cond is true, otherwise b. | if(3 > 2, "yes", "no") |
   #|and(c: condition, ...) | True when every condition is true. | and(3 > 2, 2 > 1) |
   #|or(c: condition, ...) | True when some condition is true. | or(1 > 2, 2 > 1) |
@@ -310,7 +313,7 @@ let doc_source : String =
   #|nest(f: function, x: expr, n: integer) | Apply f to x n times. | nest(t -> t^2 + 1, x, 2) |
   #|nestlist(f: function, x: expr, n: integer) | x and the results of applying f to it 1 to n times. | nestlist(t -> (t + 2/t)/2, 1, 3) |
   #|while(test: function, f: function, x: expr, max?: integer) | Apply f to x as long as test is true, at most max times (maxsteps() unless given; oo for no limit). | while(t -> t > 1, t -> t/2, 100) | nestwhile
-  #|maxsteps(n?: integer) | Set the most steps a loop may take, oo for no limit, and return it. Loops are while and recursion through tail calls; the default is a million. | maxsteps() |
+  #|maxsteps(n?: integer) | Set the most steps a loop may take, oo for no limit, and return it. Loops are while (the statement and the function) and recursion through tail calls; the default is a million. | maxsteps() |
   #|clear(x: name, ...) | Forget variables or functions. | clear(x) | unset
   #|help(name?: name) | Documentation of a function. | help(series) |
   #|# Constants

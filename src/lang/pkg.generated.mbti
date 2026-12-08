@@ -32,7 +32,7 @@ pub fn parse_program(String) -> Array[Stmt] raise LangError
 
 pub fn quote_ast(Ast) -> @expr.Expr
 
-pub fn quote_block(Array[(String, Ast)], Ast, (Ast) -> @expr.Expr) -> @expr.Expr
+pub fn quote_block(Array[Ast], (Ast) -> @expr.Expr) -> @expr.Expr
 
 pub fn slice_list(Array[@expr.Expr], Int32, Int32) -> Array[@expr.Expr] raise EvalError
 
@@ -64,7 +64,21 @@ pub(all) enum Ast {
   APostfix(String, Ast)
   AIndex(Ast, Ast)
   ALambda(Array[String], Ast)
-  ABlock(Array[(String, Ast)], Ast)
+  ABlock(Array[Ast], Bool)
+  AAssign(String, Ast)
+  AUnpack(Array[String], Ast)
+  AFor(Array[String], Ast, Ast)
+  AWhile(Ast, Ast)
+  AComp(Ast, Array[Clause], Bool)
+  ABreak
+  AContinue
+  AReturn(Ast)
+}
+
+#derive(Eq, Hash)
+pub(all) enum Clause {
+  CFor(Array[String], Ast)
+  CIf(Ast)
 }
 
 type CompiledFn
@@ -101,6 +115,9 @@ pub struct Session {
   mut quote_user : Bool
   mut max_steps : Int32
   mut rng : Rng
+  mut top_env : Map[String, @expr.Expr]
+  printed : Array[@expr.Expr]
+  mut ret_value : @expr.Expr
 }
 pub fn Session::apply(Self, @expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise EvalError
 pub fn Session::defined_names(Self) -> Array[String]
@@ -109,6 +126,7 @@ pub fn Session::new() -> Self
 pub fn Session::recover(Self) -> Unit
 pub fn Session::reset(Self) -> Unit
 pub fn Session::run_stmt(Self, Stmt) -> Outcome raise EvalError
+pub fn Session::take_printed(Self) -> Array[@expr.Expr]
 
 pub(all) struct Stmt {
   kind : StmtKind

@@ -62,7 +62,7 @@ fn is_digit(c : Char) -> Bool {
 
 ///|
 let two_char_ops : Array[String] = [
-  ":=", "==", "!=", "<=", ">=", "->", "**", "..", "|>",
+  ":=", "==", "!=", "<=", ">=", "->", "**", "..", "|>", "+=", "-=", "*=", "/=",
 ]
 
 ///|
@@ -220,10 +220,45 @@ pub(all) enum Ast {
   APostfix(String, Ast)
   AIndex(Ast, Ast)
   ALambda(Array[String], Ast)
-  // { a = …; b = …; result }: local bindings, in order ("" for a statement
-  // whose value is dropped), then the value of the block.
-  ABlock(Array[(String, Ast)], Ast)
+  // { stmt; …; stmt }, whose value is that of the last statement. A block
+  // used as a value has its own scope (`true`); the body of an if, for or
+  // while shares the scope around it (`false`).
+  ABlock(Array[Ast], Bool)
+  // name = value, as a statement of a block.
+  AAssign(String, Ast)
+  // [a, b] = value: the entries of a list into several variables.
+  AUnpack(Array[String], Ast)
+  // for x in xs { body }; for [a, b] in pairs { body }
+  AFor(Array[String], Ast, Ast)
+  // while condition { body }
+  AWhile(Ast, Ast)
+  // [e for x in xs if c …], or a set {e for …} (`true`)
+  AComp(Ast, Array[Clause], Bool)
+  ABreak
+  AContinue
+  AReturn(Ast)
 } derive(Eq, Hash)
+
+///|
+/// A clause of a comprehension.
+pub(all) enum Clause {
+  CFor(Array[String], Ast)
+  CIf(Ast)
+} derive(Eq, Hash)
+
+///|
+/// Whether a block may assign the name: not a constant, except `i` and `e`,
+/// which are common names for variables (a local `i` hides the imaginary
+/// unit, which remains `I`).
+fn assignable_locally(name : String) -> Bool {
+  constant(name) is None || name is ("i" | "e")
+}
+
+///|
+/// Words of the language that are not names.
+fn is_keyword(name : String) -> Bool {
+  name is ("for" | "in" | "else" | "break" | "continue" | "return")
+}
 
 ///|
 pub(all) enum StmtKind {
@@ -328,12 +363,52 @@ fn Parser::parse_statement(self : Parser) -> StmtKind raise LangError {
     (TIdent(_), TOp("->")) => self.parse_expr()
     _ => {
       let lhs = self.parse_additive()
-      if self.is_op(":=") || self.is_op("=") {
+      if self.is_op(":=") || self.is_op("=") || self.at_compound() {
         lhs
       } else {
         self.pos = start
         self.parse_expr()
       }
+    }
+  }
+  // [a, b] = [b, a + b]
+  if self.is_op("=") && e is AList(items) && items.length() > 0 &&
+    items.iter().all(x => x is AIdent(_)) {
+    self.advance() |> ignore
+    let names = items.map(x => if x is AIdent(n) { n } else { "" })
+    for n in names {
+      if !assignable_locally(n) {
+        raise self.fail("cannot assign to the constant '\{n}'")
+      }
+    }
+    return ExprStmt(AUnpack(names, self.parse_expr()))
+  }
+  // x += 1, xs[k] = v, m[i, j] *= 2
+  if self.at_compound() || (self.is_op("=") && e is AIndex(_, _)) {
+    let op = match self.advance() {
+      TOp(o) => o
+      _ => "="
+    }
+    let rhs = self.parse_expr()
+    let value = if op == "=" {
+      rhs
+    } else {
+      let bin = match op {
+        "+=" => "+"
+        "-=" => "-"
+        "*=" => "*"
+        _ => "/"
+      }
+      ABin(bin, e, rhs)
+    }
+    return match e {
+      AIdent(name) => Assign(name, value)
+      AIndex(_, _) =>
+        match index_target(e) {
+          Some((name, idx)) => Assign(name, replace_at(AIdent(name), idx, value))
+          None => raise self.fail("cannot assign to this expression")
+        }
+      _ => raise self.fail("cannot assign to this expression")
     }
   }
   let assign = self.is_op(":=") ||
@@ -363,6 +438,39 @@ fn Parser::parse_statement(self : Parser) -> StmtKind raise LangError {
   } else {
     ExprStmt(e)
   }
+}
+
+///|
+fn Parser::at_compound(self : Parser) -> Bool {
+  self.peek() is TOp("+=" | "-=" | "*=" | "/=")
+}
+
+///|
+/// The variable and indices of `xs[i][j]`.
+fn index_target(e : Ast) -> (String, Array[Ast])? {
+  match e {
+    AIdent(name) => Some((name, []))
+    AIndex(a, i) =>
+      match index_target(a) {
+        Some((name, idx)) => Some((name, [..idx, i]))
+        None => None
+      }
+    _ => None
+  }
+}
+
+///|
+/// `target` with the element at the indices replaced by `value`.
+fn replace_at(target : Ast, idx : Array[Ast], value : Ast) -> Ast {
+  if idx.length() == 1 {
+    return ACall("replace_at", [target, idx[0], value])
+  }
+  let inner = AIndex(target, idx[0])
+  ACall("replace_at", [
+    target,
+    idx[0],
+    replace_at(inner, idx[1:].to_owned(), value),
+  ])
 }
 
 ///|
@@ -415,17 +523,24 @@ fn count_placeholders(a : Ast) -> Int {
     ANeg(x) | APostfix(_, x) => count_placeholders(x)
     // A lambda's own `_` is its business.
     ALambda(ps, body) => if ps.contains("_") { 0 } else { count_placeholders(body) }
-    ABlock(items, r) => {
+    ABlock(stmts, _) => {
       // Up to a binding of `_`, as made by an inner pipe.
       let mut k = 0
-      for it in items {
-        k += count_placeholders(it.1)
-        if it.0 == "_" {
+      for st in stmts {
+        k += count_placeholders(st)
+        if st is AAssign("_", _) {
           return k
         }
       }
-      k + count_placeholders(r)
+      k
     }
+    AAssign(_, x) | AUnpack(_, x) | AReturn(x) => count_placeholders(x)
+    AFor(_, x, y) | AWhile(x, y) => count_placeholders(x) + count_placeholders(y)
+    AComp(body, clauses, _) =>
+      clauses.iter().fold(init=count_placeholders(body), (k, c) => match c {
+        CFor(_, x) | CIf(x) => k + count_placeholders(x)
+      })
+    ABreak | AContinue => 0
   }
 }
 
@@ -436,12 +551,12 @@ fn count_placeholders(a : Ast) -> Int {
 fn Parser::pipe_into(self : Parser, x : Ast, rhs : Ast) -> Ast raise LangError {
   // `_` in rhs: a local variable holding x.
   if count_placeholders(rhs) > 0 {
-    return ABlock([("_", x)], rhs)
+    return ABlock([AAssign("_", x), rhs], true)
   }
   match rhs {
     AIdent(f) => ACall(f, [x])
     ACall(f, args) => ACall(f, [x, ..args])
-    ALambda([p], body) => ABlock([(p, x)], body)
+    ALambda([p], body) => ABlock([AAssign(p, x), body], true)
     ALambda(_, _) =>
       raise self.fail("only a function of one argument can take a piped value")
     _ =>
@@ -490,15 +605,31 @@ let rel_ops : Array[String] = ["=", "==", "!=", "<", "<=", ">", ">="]
 
 ///|
 fn Parser::parse_relation(self : Parser) -> Ast raise LangError {
-  let lhs = self.parse_additive()
+  let lhs = self.parse_range()
   match self.peek() {
     TOp(op) if rel_ops.contains(op) => {
       self.advance() |> ignore
-      let rhs = self.parse_additive()
+      let rhs = self.parse_range()
       ABin(if op == "==" { "=" } else { op }, lhs, rhs)
+    }
+    // x in xs: membership.
+    TIdent("in") => {
+      self.advance() |> ignore
+      ACall("member", [lhs, self.parse_range()])
     }
     _ => lhs
   }
+}
+
+///|
+/// a..b: the integers from a to b, as range(a, b).
+fn Parser::parse_range(self : Parser) -> Ast raise LangError {
+  let lhs = self.parse_additive()
+  if self.is_op("..") {
+    self.advance() |> ignore
+    return ACall("range", [lhs, self.parse_additive()])
+  }
+  lhs
 }
 
 ///|
@@ -521,8 +652,9 @@ fn Parser::parse_additive(self : Parser) -> Ast raise LangError {
 
 ///|
 fn Parser::starts_implicit(self : Parser) -> Bool {
-  // `and` and `or` between two operands are operators, not factors.
-  if self.peek() is TIdent("and" | "or") {
+  // `and` and `or` between two operands are operators, not factors, and
+  // keywords are not factors either: [k^2 for k in xs if k > 1].
+  if self.peek() is TIdent("and" | "or" | "if" | "for" | "in" | "else") {
     return false
   }
   match (self.prev(), self.peek()) {
@@ -605,9 +737,8 @@ fn Parser::parse_postfix(self : Parser) -> Ast raise LangError {
       self.advance() |> ignore
       let mut idx = self.parse_expr()
       // xs[a..b] is a slice.
-      if self.is_op("..") {
-        self.advance() |> ignore
-        idx = ACall("span", [idx, self.parse_expr()])
+      if idx is ACall("range", [a, b]) {
+        idx = ACall("span", [a, b])
       }
       e = AIndex(e, idx)
       // m[i, j] is m[i][j]
@@ -674,6 +805,30 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
       self.advance() |> ignore
       AStr(s)
     }
+    TIdent("for") => self.parse_for()
+    TIdent("break") => {
+      self.advance() |> ignore
+      ABreak
+    }
+    TIdent("continue") => {
+      self.advance() |> ignore
+      AContinue
+    }
+    TIdent("return") => {
+      self.advance() |> ignore
+      if self.peek() is (TNewline | TEof | TOp(";" | "}")) {
+        AReturn(AStr(""))
+      } else {
+        AReturn(self.parse_expr())
+      }
+    }
+    TIdent("if") if self.keyword_form() => self.parse_if()
+    TIdent("while") if self.keyword_form() => {
+      self.advance() |> ignore
+      let cond = self.parse_expr()
+      AWhile(cond, self.parse_body())
+    }
+    TIdent(name) if is_keyword(name) => raise self.fail("unexpected '\{name}'")
     TIdent(name) => {
       let id_tok = self.toks[self.pos]
       self.advance() |> ignore
@@ -724,9 +879,28 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
     }
     TOp("[") => {
       self.advance() |> ignore
-      AList(self.parse_args("]"))
+      if self.is_op("]") {
+        self.advance() |> ignore
+        return AList([])
+      }
+      let first = self.parse_expr()
+      if self.peek() == TIdent("for") {
+        let clauses = self.parse_clauses()
+        self.expect("]")
+        return AComp(first, clauses, false)
+      }
+      let items = [first]
+      while self.is_op(",") {
+        self.advance() |> ignore
+        if self.is_op("]") {
+          break
+        }
+        items.push(self.parse_expr())
+      }
+      self.expect("]")
+      AList(items)
     }
-    TOp("{") => self.parse_block()
+    TOp("{") => self.parse_braces()
     TEof => raise self.fail("unexpected end of input")
     TNewline => raise self.fail("unexpected end of line")
     TOp(op) => raise self.fail("unexpected '\{op}'")
@@ -734,38 +908,168 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
 }
 
 ///|
-/// { stmt; …; result }, with statements on separate lines or separated by
-/// `;`. Assignments are local to the block; `g(t) = …` defines a local
-/// function. The value is that of the last statement.
-fn Parser::parse_block(self : Parser) -> Ast raise LangError {
-  self.expect("{")
-  let items : Array[(String, Ast)] = []
-  let mut last : Ast? = None
-  for ;; {
-    while self.peek() == TNewline || self.is_op(";") {
-      self.advance() |> ignore
-    }
-    if self.is_op("}") {
-      self.advance() |> ignore
-      break
-    }
-    if self.peek() == TEof {
-      raise self.fail("expected '}' to close the block")
-    }
-    if last is Some(e) {
-      items.push(("", e))
-      last = None
-    }
-    let bind = fn(name : String, rhs : Ast) raise LangError {
-      if constant(name) is Some(_) {
-        raise self.fail("cannot assign to the constant '\{name}'")
+/// Whether `if` or `while` here starts a statement, `if c { … }`, rather
+/// than a call, `if(c, a, b)`, or the bare name, as in help(if).
+fn Parser::keyword_form(self : Parser) -> Bool {
+  let p = self.pos + 1
+  match self.toks[p].tok {
+    TOp("(") => {
+      // if (c) { … }: a parenthesis followed by a brace.
+      let mut depth = 0
+      let mut i = p
+      while i < self.toks.length() {
+        match self.toks[i].tok {
+          TOp("(" | "[" | "{") => depth += 1
+          TOp(")" | "]" | "}") => {
+            depth -= 1
+            if depth == 0 {
+              break
+            }
+          }
+          TEof => return false
+          _ => ()
+        }
+        i += 1
       }
-      items.push((name, rhs))
+      i + 1 < self.toks.length() && self.toks[i + 1].tok == TOp("{")
     }
-    match self.parse_statement() {
-      Assign(name, rhs) => bind(name, rhs)
-      FnDef(name, params, body) => bind(name, ALambda(params, body))
-      ExprStmt(e) => last = Some(e)
+    TOp(")" | "," | "]" | ";") | TEof | TNewline => false
+    _ => true
+  }
+}
+
+///|
+/// if c { … } else if d { … } else { … }: the if function, with bodies that
+/// share the scope around them.
+fn Parser::parse_if(self : Parser) -> Ast raise LangError {
+  self.advance() |> ignore
+  let cond = self.parse_expr()
+  let then = self.parse_body()
+  // `else` may start the next line.
+  let save = self.pos
+  while self.peek() == TNewline {
+    self.advance() |> ignore
+  }
+  if self.peek() != TIdent("else") {
+    self.pos = save
+    return ACall("if", [cond, then])
+  }
+  self.advance() |> ignore
+  let other = if self.peek() == TIdent("if") {
+    self.parse_if()
+  } else {
+    self.parse_body()
+  }
+  ACall("if", [cond, then, other])
+}
+
+///|
+/// The names a for binds: x, or [a, b], (a, b) or a, b for the elements
+/// of a list of pairs.
+fn Parser::parse_loop_vars(self : Parser) -> Array[String] raise LangError {
+  let close = match self.peek() {
+    TOp("[") => "]"
+    TOp("(") => ")"
+    _ => ""
+  }
+  if close != "" {
+    self.advance() |> ignore
+  }
+  let names : Array[String] = []
+  for ;; {
+    match self.advance() {
+      TIdent(n) if !is_keyword(n) => names.push(n)
+      _ => {
+        self.pos -= 1
+        raise self.fail("expected a variable name after 'for'")
+      }
+    }
+    if self.is_op(",") {
+      self.advance() |> ignore
+      continue
+    }
+    break
+  }
+  if close != "" {
+    self.expect(close)
+  }
+  if self.peek() != TIdent("in") {
+    raise self.fail("expected 'in' after the variable of 'for'")
+  }
+  self.advance() |> ignore
+  names
+}
+
+///|
+/// for x in xs { … }
+fn Parser::parse_for(self : Parser) -> Ast raise LangError {
+  self.advance() |> ignore
+  let vars = self.parse_loop_vars()
+  let iter = self.parse_expr()
+  AFor(vars, iter, self.parse_body())
+}
+
+///|
+/// The clauses of a comprehension: for x in xs, if c, in any order.
+fn Parser::parse_clauses(self : Parser) -> Array[Clause] raise LangError {
+  let out : Array[Clause] = []
+  for ;; {
+    match self.peek() {
+      TIdent("for") => {
+        self.advance() |> ignore
+        let vars = self.parse_loop_vars()
+        out.push(CFor(vars, self.parse_expr()))
+      }
+      TIdent("if") => {
+        self.advance() |> ignore
+        out.push(CIf(self.parse_expr()))
+      }
+      _ => break
+    }
+  }
+  out
+}
+
+///|
+/// A statement of a block, as syntax.
+fn Parser::parse_block_stmt(self : Parser) -> Ast raise LangError {
+  let bind = fn(name : String, rhs : Ast) raise LangError {
+    if !assignable_locally(name) {
+      raise self.fail("cannot assign to the constant '\{name}'")
+    }
+    AAssign(name, rhs)
+  }
+  match self.parse_statement() {
+    Assign(name, rhs) => bind(name, rhs)
+    FnDef(name, params, body) => bind(name, ALambda(params, body))
+    ExprStmt(e) => e
+  }
+}
+
+///|
+/// Statements up to the closing brace (the opening one already read).
+fn Parser::parse_stmts(self : Parser, first : Ast?) -> Array[Ast] raise LangError {
+  let stmts : Array[Ast] = []
+  let mut pending = first
+  for ;; {
+    match pending {
+      Some(st) => {
+        stmts.push(st)
+        pending = None
+      }
+      None => {
+        while self.peek() == TNewline || self.is_op(";") {
+          self.advance() |> ignore
+        }
+        if self.is_op("}") {
+          self.advance() |> ignore
+          break
+        }
+        if self.peek() == TEof {
+          raise self.fail("expected '}' to close the block")
+        }
+        stmts.push(self.parse_block_stmt())
+      }
     }
     if self.peek() == TEof {
       raise self.fail("expected '}' to close the block")
@@ -774,13 +1078,60 @@ fn Parser::parse_block(self : Parser) -> Ast raise LangError {
       raise self.fail("expected a new line, ';' or '}'")
     }
   }
-  match last {
-    Some(e) => ABlock(items, e)
-    // A block that ends with an assignment has the value assigned.
-    None =>
-      match items.last() {
-        Some((name, _)) => ABlock(items, AIdent(name))
-        None => raise self.fail("empty block")
+  stmts
+}
+
+///|
+/// The body of an if, for or while: statements in braces, in the scope
+/// around them.
+fn Parser::parse_body(self : Parser) -> Ast raise LangError {
+  if !self.is_op("{") {
+    raise self.fail("expected '{' to start the body")
+  }
+  self.advance() |> ignore
+  ABlock(self.parse_stmts(None), false)
+}
+
+///|
+/// Braces as a value: a block { stmt; …; result } with its own scope, a
+/// set {a, b, c}, or a set comprehension {e for x in xs}. `{}` is the empty
+/// set.
+fn Parser::parse_braces(self : Parser) -> Ast raise LangError {
+  self.expect("{")
+  while self.peek() == TNewline || self.is_op(";") {
+    self.advance() |> ignore
+  }
+  if self.is_op("}") {
+    self.advance() |> ignore
+    return AList([])
+  }
+  let first = self.parse_block_stmt()
+  let skip_lines = () => while self.peek() == TNewline {
+    self.advance() |> ignore
+  }
+  match first {
+    AAssign(_, _) => ()
+    e =>
+      if self.is_op(",") {
+        // {a, b, c}: a set, sorted and without repetitions.
+        let items = [e]
+        while self.is_op(",") {
+          self.advance() |> ignore
+          skip_lines()
+          if self.is_op("}") {
+            break
+          }
+          items.push(self.parse_expr())
+          skip_lines()
+        }
+        self.expect("}")
+        return ACall("union", [AList(items)])
+      } else if self.peek() == TIdent("for") {
+        let clauses = self.parse_clauses()
+        skip_lines()
+        self.expect("}")
+        return AComp(e, clauses, true)
       }
   }
+  ABlock(self.parse_stmts(Some(first)), true)
 }

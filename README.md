@@ -130,6 +130,25 @@ newton(f, x0, n) = {
 newton(t -> t^2 - 2, 1, 3)                # 577/408
 ```
 
+The usual statements are there too: `if c { … } else if d { … } else { … }`, `for x in xs { … }`, `while c { … }`, `break`, `continue`, `return`, `x += 1`, `xs[k] = v` and `[a, b] = [b, a + b]`. Their bodies are not blocks of their own: assignments in them change the variables of the enclosing block or function, or, at top level, the notebook's. `print` shows values from inside a loop. `a..b` is a range, and a loop through it counts without building the list. Comprehensions build lists and sets.
+
+```
+collatz(n) = {
+  steps = 0
+  while n != 1 {
+    n = if mod(n, 2) == 0 { n/2 } else { 3n + 1 }
+    steps += 1
+  }
+  steps
+}
+[k^2 for k in 1..10 if isprime(k)]                  # [4, 9, 25, 49]
+[[a, b, c] for c in 1..20 for b in 1..c for a in 1..b if a^2 + b^2 == c^2]
+{mod(k^2, 10) for k in 1..100}                      # a set: [0, 1, 4, 5, 6, 9]
+for [k, p] in enumerate(primes(10)) { print(k, p) }
+```
+
+Statements are compiled like the rest: the variables a body assigns get slots in the function's frame, so a `for` loop over a range runs 1.5 to 2 times as fast as the same loop written as tail recursion.
+
 Pipes and method calls avoid nested parentheses. `x |> f(a)` and `x.f(a)` are both `f(x, a)`. `_` puts the value elsewhere: `pi |> N(_, 50)`. A line that starts with `|>` or `.f` continues the one before it. `map`, `select`, `fold`, `nest` and `while` also accept the data first.
 
 ```

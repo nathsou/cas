@@ -91,6 +91,7 @@ range, map, sum, matrix
 `range(a, b)` gives $[a, a + 1, \ldots, b]$, and `range(a, b, step)` uses the given step.
 
 ### Details
+- `a..b` is `range(a, b)`. A `for` loop through a range counts without building the list.
 - The bounds and the step must be integers; `seq` allows any numbers.
 - `range(0)` is the empty list.
 
@@ -935,6 +936,75 @@ prepend, join
 
 ### See also
 append, join
+
+## replace_at
+
+`replace_at(xs, k, x)` gives *xs* with its *k*-th element replaced by *x*.
+
+### Details
+- Positions count from 1, and from the end when negative, as in `xs[k]`.
+- In a program, `xs[k] = x` is `xs = replace_at(xs, k, x)`, and `m[i, j] = x` replaces an entry of a matrix.
+- The list itself does not change: `replace_at` gives a new list.
+
+### Examples
+#### Basic examples
+```
+> replace_at([1, 2, 3], 2, x)
+[1, x, 3]
+> replace_at([1, 2, 3], -1, 0)
+[1, 2, 0]
+```
+#### Scope
+Assignment to an element:
+```
+> xs = [0, 0, 0]
+xs = [0, 0, 0]
+> xs[2] = 5
+xs = [0, 5, 0]
+> m = [[1, 2], [3, 4]]
+m = [[1, 2], [3, 4]]
+> m[1, 2] += 10
+m = [[1, 12], [3, 4]]
+```
+#### Applications
+Counting the residues mod 4 of the first primes:
+```
+> counts = [0, 0, 0, 0]
+counts = [0, 0, 0, 0]
+> for p in primes(100) { counts[mod(p, 4) + 1] += 1 }
+> counts
+[0, 11, 1, 13]
+```
+
+### See also
+append, take
+
+
+## enumerate
+
+`enumerate(xs)` gives the elements of *xs* with their positions: `[[1, x1], [2, x2], …]`.
+
+### Details
+- In a for loop, `for [k, x] in enumerate(xs)` goes through the positions and the elements together.
+
+### Examples
+#### Basic examples
+```
+> enumerate([a, b, c])
+[[1, a], [2, b], [3, c]]
+```
+#### Applications
+The positions of the primes in a list:
+```
+> xs = [4, 7, 9, 11, 15]
+xs = [4, 7, 9, 11, 15]
+> [k for [k, x] in enumerate(xs) if isprime(x)]
+[2, 4]
+```
+
+### See also
+zip, range
+
 
 ## partition
 

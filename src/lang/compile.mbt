@@ -25,13 +25,38 @@ priv enum Code {
   KCall(String, Array[Code])
   // A call through a parameter that holds a function: f(acc, x).
   KCallSlot(Int32, String, Array[Code])
-  // A block: its local values, each stored in its slot (or dropped, for
-  // -1), then its result.
-  KBlock(Array[(Int32, String, Code)], Code)
+  // A block with its own scope: the slots of its variables, set from the
+  // values the names have around it, then its statements.
+  KBlock(Array[(Int32, Code)], Array[Code])
+  // The body of an if, for or while: statements in the scope around them.
+  KSeq(Array[Code])
+  // name = value, into a slot.
+  KAssign(Int32, String, Code)
+  KUnpack(Array[Int32], Code)
+  KFor(Array[Int32], Iter, Code)
+  KWhile(Code, Code)
+  KComp(Array[KClause], Code, Bool)
+  KBreak
+  KContinue
+  KReturn(Code)
   // Anything else (lambdas, builtins that take their arguments
   // unevaluated) goes through the interpreter, with the variables in scope
   // (name and slot).
   KAst(Ast, Array[(String, Int32)])
+}
+
+///|
+/// What a for goes through: a range, counted without building it (unless
+/// `range` is redefined when it runs), or a list.
+priv enum Iter {
+  IRange(Array[Code])
+  IValue(Code)
+}
+
+///|
+priv enum KClause {
+  KCFor(Array[Int32], Iter)
+  KCIf(Code)
 }
 
 ///|
@@ -61,7 +86,14 @@ fn compile_fn(
 ) -> CompiledFn {
   let slots = params + extra
   let next = Ref(slots.length())
-  let body = compile_code(body, slots.mapi((i, n) => (n, i)), next)
+  let scope = slots.mapi((i, n) => (n, i))
+  // A body that assigns variables (in the body of an if, for or while) is
+  // a block: its variables get slots.
+  let body = if assigned_names([body]).is_empty() {
+    compile_code(body, scope, next)
+  } else {
+    compile_code(ABlock([body], true), scope, next)
+  }
   { slots, nparams: params.length(), nframe: next.val, body }
 }
 
@@ -107,7 +139,7 @@ fn compile_code(
 ) -> Code {
   let go = a => compile_code(a, slots, next)
   match ast {
-    ANum(s) => KConst(num_literal(s)) catch { _ => KAst(ast, slots) }
+    ANum(s) => KConst(num_literal(s)) catch { _ => KAst(ast, slots.copy()) }
     AStr(s) => KConst(Str(s))
     AIdent(name) =>
       match slot_of(slots, name) {
@@ -126,7 +158,7 @@ fn compile_code(
     APostfix(op, a) => KPostfix(op, go(a))
     ACall("if", [c, a]) => KIf(go(c), go(a), None)
     ACall("if", [c, a, b]) => KIf(go(c), go(a), Some(go(b)))
-    ACall("if", _) => KAst(ast, slots)
+    ACall("if", _) => KAst(ast, slots.copy())
     ACall(name, args) =>
       match slot_of(slots, name) {
         Some(i) => KCallSlot(i, name, args.map(go))
@@ -136,29 +168,143 @@ fn compile_code(
             is_calculus_name(name) &&
             args[1] is AIdent(v) &&
             slot_of(slots, v) is Some(_)) {
-            KAst(ast, slots)
+            KAst(ast, slots.copy())
           } else {
             KCall(name, args.map(go))
           }
       }
-    ALambda(_, _) => KAst(ast, slots)
-    ABlock(items, result) => {
+    ALambda(_, _) => KAst(ast, slots.copy())
+    ABlock(stmts, true) => {
+      // Each variable the block assigns gets a slot, set on entry to the
+      // value the name has around the block.
       let scope = slots.copy()
-      let out : Array[(Int32, String, Code)] = []
-      for item in items {
-        let code = compile_code(item.1, scope, next)
-        if item.0 == "" {
-          out.push((-1, "", code))
-        } else {
-          let i = next.val
-          next.val += 1
-          scope.push((item.0, i))
-          out.push((i, item.0, code))
+      let inits : Array[(Int32, Code)] = []
+      for name in assigned_names(stmts) {
+        let i = new_slot(next)
+        inits.push((i, compile_code(AIdent(name), slots, next)))
+        scope.push((name, i))
+      }
+      KBlock(inits, stmts.map(st => compile_code(st, scope, next)))
+    }
+    ABlock(stmts, false) => KSeq(stmts.map(go))
+    AAssign(name, rhs) => {
+      let code = go(rhs)
+      KAssign(slot_for(slots, name, next), name, code)
+    }
+    AUnpack(names, rhs) => {
+      let code = go(rhs)
+      KUnpack(names.map(n => slot_for(slots, n, next)), code)
+    }
+    AFor(vars, iter, body) => {
+      let it = compile_iter(iter, slots, next)
+      let vs = vars.map(v => slot_for(slots, v, next))
+      KFor(vs, it, go(body))
+    }
+    AWhile(c, body) => KWhile(go(c), go(body))
+    AComp(body, clauses, set) => {
+      // The variables of a comprehension are its own.
+      let scope = slots.copy()
+      let out : Array[KClause] = []
+      for c in clauses {
+        match c {
+          CFor(vars, iter) => {
+            let it = compile_iter(iter, scope, next)
+            let vs : Array[Int32] = []
+            for v in vars {
+              let i = new_slot(next)
+              scope.push((v, i))
+              vs.push(i)
+            }
+            out.push(KCFor(vs, it))
+          }
+          CIf(c) => out.push(KCIf(compile_code(c, scope, next)))
         }
       }
-      KBlock(out, compile_code(result, scope, next))
+      KComp(out, compile_code(body, scope, next), set)
+    }
+    ABreak => KBreak
+    AContinue => KContinue
+    AReturn(e) => KReturn(go(e))
+  }
+}
+
+///|
+fn new_slot(next : Ref[Int32]) -> Int32 {
+  let i = next.val
+  next.val += 1
+  i
+}
+
+///|
+/// The slot a name is assigned to: its slot in scope, or a new one.
+fn slot_for(
+  scope : Array[(String, Int32)],
+  name : String,
+  next : Ref[Int32],
+) -> Int32 {
+  match slot_of(scope, name) {
+    Some(i) => i
+    None => {
+      let i = new_slot(next)
+      scope.push((name, i))
+      i
     }
   }
+}
+
+///|
+fn compile_iter(
+  iter : Ast,
+  scope : Array[(String, Int32)],
+  next : Ref[Int32],
+) -> Iter {
+  match iter {
+    ACall("range", args) if args.length() >= 1 &&
+      args.length() <= 3 &&
+      slot_of(scope, "range") is None =>
+      IRange(args.map(a => compile_code(a, scope, next)))
+    _ => IValue(compile_code(iter, scope, next))
+  }
+}
+
+///|
+/// The names that statements assign in their scope: by `=` and as the
+/// variables of a for, also in the bodies of if, for and while, but not in
+/// blocks, lambdas and comprehensions, which have their own scope.
+fn assigned_names(stmts : Array[Ast]) -> Array[String] {
+  let out : Array[String] = []
+  fn add(n : String) {
+    if !out.contains(n) {
+      out.push(n)
+    }
+  }
+  fn walk(a : Ast) {
+    match a {
+      AAssign(n, rhs) => {
+        walk(rhs)
+        add(n)
+      }
+      AUnpack(ns, rhs) => {
+        walk(rhs)
+        ns.each(add)
+      }
+      AFor(vars, iter, body) => {
+        walk(iter)
+        vars.each(add)
+        walk(body)
+      }
+      ABlock(xs, false) | ACall(_, xs) | AList(xs) => xs.each(walk)
+      AWhile(x, y) | ABin(_, x, y) | AIndex(x, y) => {
+        walk(x)
+        walk(y)
+      }
+      ANeg(x) | APostfix(_, x) | AReturn(x) => walk(x)
+      ABlock(_, true) | ALambda(_, _) | AComp(_, _, _) => ()
+      ANum(_) | AStr(_) | AIdent(_) | ABreak | AContinue => ()
+    }
+  }
+  stmts.each(walk)
+  out
 }
 
 ///|
@@ -228,9 +374,65 @@ fn Session::exec_other(
       let vals = self.exec_args(args, frame, f)
       self.call_value(frame[i], name, vals)
     }
-    KBlock(items, result) => {
-      self.exec_locals(items, frame, f)
-      self.exec(result, frame, f)
+    KBlock(inits, stmts) => {
+      self.exec_inits(inits, frame, f)
+      self.exec_stmts(stmts, frame, f)
+    }
+    KSeq(stmts) => {
+      let v = self.exec_stmts(stmts, frame, f)
+      if stmts.last() is Some(KAssign(_, _, _) | KUnpack(_, _)) {
+        Str("")
+      } else {
+        v
+      }
+    }
+    KUnpack(slots, c) => {
+      let v = self.exec(c, frame, f)
+      guard v is List(xs) && xs.length() == slots.length() else {
+        raise EvalError(
+          "cannot split \{@expr.to_text(v)} into \{slots.length()} values",
+        )
+      }
+      for i, s in slots {
+        frame[s] = xs[i]
+      }
+      v
+    }
+    KAssign(i, name, c) => {
+      let v = self.tie_local(name, self.exec(c, frame, f))
+      frame[i] = v
+      v
+    }
+    KFor(vs, it, body) => {
+      self.no_loops_in_display()
+      self.exec_each(it, frame, f, x => {
+        bind_slots(vs, x, frame)
+        loop_body(() => self.exec(body, frame, f))
+      })
+      Str("")
+    }
+    KWhile(c, body) => {
+      self.no_loops_in_display()
+      let mut steps = 0
+      while condition(self.exec(c, frame, f), "while") {
+        self.count_step(steps)
+        steps += 1
+        if !loop_body(() => self.exec(body, frame, f)) {
+          break
+        }
+      }
+      Str("")
+    }
+    KComp(clauses, body, set) => {
+      let out : Array[Expr] = []
+      self.exec_comp(clauses, 0, body, frame, f, out)
+      self.comp_value(out, set)
+    }
+    KBreak => raise EvalError(break_signal)
+    KContinue => raise EvalError(continue_signal)
+    KReturn(c) => {
+      self.ret_value = self.exec(c, frame, f)
+      raise EvalError(return_signal)
     }
     KAst(ast, scope) => self.eval(ast, frame_env(frame, scope))
     _ => self.exec(code, frame, f)
@@ -238,18 +440,110 @@ fn Session::exec_other(
 }
 
 ///|
-/// Stores the local values of a block in their slots.
-fn Session::exec_locals(
+/// Sets the slots of a block's variables on entry. The values are computed
+/// before any is stored, as they are those from around the block.
+fn Session::exec_inits(
   self : Session,
-  items : Array[(Int32, String, Code)],
+  inits : Array[(Int32, Code)],
   frame : Array[Expr],
   f : CompiledFn,
 ) -> Unit raise EvalError {
-  for item in items {
-    let v = self.exec(item.2, frame, f)
-    if item.0 >= 0 {
-      frame[item.0] = self.tie_local(item.1, v)
+  if inits.length() == 1 {
+    frame[inits[0].0] = self.exec(inits[0].1, frame, f)
+    return
+  }
+  let vals = inits.map(it => self.exec(it.1, frame, f))
+  for k, it in inits {
+    frame[it.0] = vals[k]
+  }
+}
+
+///|
+/// Runs statements; the value of the last, or nothing.
+fn Session::exec_stmts(
+  self : Session,
+  stmts : Array[Code],
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Expr raise EvalError {
+  let mut v : Expr = Str("")
+  for st in stmts {
+    v = self.exec(st, frame, f)
+  }
+  v
+}
+
+///|
+fn bind_slots(vs : Array[Int32], x : Expr, frame : Array[Expr]) -> Unit raise EvalError {
+  if vs.length() == 1 {
+    frame[vs[0]] = x
+    return
+  }
+  match x {
+    List(xs) if xs.length() == vs.length() =>
+      for i, s in vs {
+        frame[s] = xs[i]
+      }
+    _ =>
+      raise EvalError(
+        "for: cannot split \{@expr.to_text(x)} into \{vs.length()} values",
+      )
+  }
+}
+
+///|
+/// Calls `g` on each element of what a for goes through, until it returns
+/// false.
+fn Session::exec_each(
+  self : Session,
+  it : Iter,
+  frame : Array[Expr],
+  f : CompiledFn,
+  g : (Expr) -> Bool raise EvalError,
+) -> Unit raise EvalError {
+  match it {
+    IRange(args) => {
+      let vals = self.exec_args(args, frame, f)
+      if !self.funcs.contains("range") {
+        match range_bounds(vals) {
+          Some((lo, hi, st)) => {
+            count_range(lo, hi, st, g)
+            return
+          }
+          None => ()
+        }
+      }
+      each_value(self.apply(Sym("range"), vals), g)
     }
+    IValue(c) => each_value(self.exec(c, frame, f), g)
+  }
+}
+
+///|
+fn Session::exec_comp(
+  self : Session,
+  clauses : Array[KClause],
+  k : Int,
+  body : Code,
+  frame : Array[Expr],
+  f : CompiledFn,
+  out : Array[Expr],
+) -> Unit raise EvalError {
+  if k == clauses.length() {
+    out.push(self.exec(body, frame, f))
+    return
+  }
+  match clauses[k] {
+    KCFor(vs, it) =>
+      self.exec_each(it, frame, f, x => {
+        bind_slots(vs, x, frame)
+        self.exec_comp(clauses, k + 1, body, frame, f, out)
+        true
+      })
+    KCIf(c) =>
+      if condition(self.exec(c, frame, f), "if") {
+        self.exec_comp(clauses, k + 1, body, frame, f, out)
+      }
   }
 }
 
@@ -381,10 +675,30 @@ fn Session::exec_tail(
           Ok(branch) => code = branch
           Err(v) => return Done(v)
         }
-      KBlock(items, result) => {
-        self.exec_locals(items, frame, f)
-        code = result
+      KBlock(inits, stmts) => {
+        self.exec_inits(inits, frame, f)
+        if stmts.is_empty() {
+          return Done(Str(""))
+        }
+        for i in 0..<(stmts.length() - 1) {
+          self.exec(stmts[i], frame, f) |> ignore
+        }
+        code = stmts[stmts.length() - 1]
       }
+      KSeq(stmts) => {
+        if stmts.is_empty() {
+          return Done(Str(""))
+        }
+        if stmts.last() is Some(KAssign(_, _, _) | KUnpack(_, _)) {
+          return Done(self.exec(code, frame, f))
+        }
+        for i in 0..<(stmts.length() - 1) {
+          self.exec(stmts[i], frame, f) |> ignore
+        }
+        code = stmts[stmts.length() - 1]
+      }
+      // return in tail position: its value is the function's.
+      KReturn(c) => code = c
       _ => break
     }
   }

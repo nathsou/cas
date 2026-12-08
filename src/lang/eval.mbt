@@ -25,6 +25,13 @@ pub struct Session {
   // Random numbers: seeded once, and kept by `reset` so that each run of a
   // notebook draws new values; `seed(n)` makes them reproducible.
   mut rng : Rng
+  // The variables of the statement being run at top level: assignments
+  // there, in the body of a for, while or if, set the session's variables.
+  mut top_env : Map[String, Expr]
+  // Values given to print, for the kernel to show.
+  printed : Array[Expr]
+  // The value of the `return` being carried out.
+  mut ret_value : Expr
 }
 
 ///|
@@ -59,6 +66,9 @@ pub fn Session::new() -> Session {
     quote_user: false,
     max_steps: default_max_steps,
     rng: Rng::new(@num.Integer::from_int(20260101)),
+    top_env: Map([]),
+    printed: [],
+    ret_value: Str(""),
   }
 }
 
@@ -69,6 +79,7 @@ pub fn Session::reset(self : Session) -> Unit {
   self.lambda_ids.clear()
   self.lambdas.clear()
   self.compiled.clear()
+  self.printed.clear()
   self.max_steps = default_max_steps
   self.recover()
 }
@@ -146,13 +157,56 @@ pub(all) enum Outcome {
 }
 
 ///|
+/// The values given to print since the last call.
+pub fn Session::take_printed(self : Session) -> Array[Expr] {
+  let out = self.printed.copy()
+  self.printed.clear()
+  out
+}
+
+///|
+/// break, continue and return leave the evaluation of their loop or
+/// function as errors with these messages, which the loop or the call
+/// catches.
+let break_signal = "@@break"
+
+///|
+let continue_signal = "@@continue"
+
+///|
+let return_signal = "@@return"
+
+///|
+/// The message of a break, continue or return that found no loop or
+/// function to leave.
+fn stray_signal(msg : String) -> String {
+  if msg == break_signal {
+    "break outside a loop"
+  } else if msg == continue_signal {
+    "continue outside a loop"
+  } else if msg == return_signal {
+    "return outside a function"
+  } else {
+    msg
+  }
+}
+
+///|
 pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
+  self.top_env = Map([])
+  self.run_stmt_kind(st) catch {
+    EvalError(msg) => raise EvalError(stray_signal(msg))
+  }
+}
+
+///|
+fn Session::run_stmt_kind(self : Session, st : Stmt) -> Outcome raise EvalError {
   match st.kind {
     Assign(name, rhs) => {
       if constant(name) is Some(_) {
         raise EvalError("cannot assign to the constant '\{name}'")
       }
-      let v = settle(self.eval(rhs, Map([])))
+      let v = settle(self.eval(rhs, self.top_env))
       self.vars[name] = v
       self.funcs.remove(name)
       Assigned(name, v)
@@ -164,6 +218,10 @@ pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
       self.funcs[name] = (params, body)
       self.compiled[name] = compile_fn(params, [], body)
       self.vars.remove(name)
+      // A body with loops or statements is not shown.
+      if imperative(body) {
+        return Defined(name, params, Str("(defined)"))
+      }
       // Show the body with the parameters as symbols.
       let env : Map[String, Expr] = Map([])
       for p in params {
@@ -174,7 +232,22 @@ pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
       self.quote_user = false
       Defined(name, params, shown)
     }
-    ExprStmt(e) => Value(settle(self.eval(e, Map([]))))
+    ExprStmt(e) => Value(settle(self.eval(e, self.top_env)))
+  }
+}
+
+///|
+/// Whether a body has loops, return, break or continue, or assignments in
+/// the body of an if: statements, rather than an expression.
+fn imperative(a : Ast) -> Bool {
+  match a {
+    AFor(_, _, _) | AWhile(_, _) | AReturn(_) | ABreak | AContinue => true
+    ABlock(stmts, false) =>
+      stmts.iter().any(s => s is (AAssign(_, _) | AUnpack(_, _)) || imperative(s))
+    ABlock(xs, true) | ACall(_, xs) | AList(xs) => xs.iter().any(imperative)
+    AAssign(_, x) | AUnpack(_, x) | ANeg(x) | APostfix(_, x) => imperative(x)
+    ABin(_, x, y) | AIndex(x, y) => imperative(x) || imperative(y)
+    ALambda(_, _) | AComp(_, _, _) | ANum(_) | AStr(_) | AIdent(_) => false
   }
 }
 
@@ -242,18 +315,290 @@ fn Session::eval_other(
       index_value(v, self.eval(i, env))
     }
     ALambda(params, body) => self.make_lambda(ast, params, body, env)
-    ABlock(items, result) => {
-      let inner = env.copy()
-      for item in items {
-        let v = self.eval(item.1, inner)
-        if item.0 != "" {
-          inner[item.0] = self.tie_local(item.0, v)
+    ABlock(stmts, scoped) => {
+      let inner = if scoped { env.copy() } else { env }
+      let mut v : Expr = Str("")
+      for st in stmts {
+        v = self.eval(st, inner)
+      }
+      // The body of an if or loop that ends with an assignment shows
+      // nothing.
+      if !scoped && stmts.last() is Some(AAssign(_, _) | AUnpack(_, _)) {
+        Str("")
+      } else {
+        v
+      }
+    }
+    AAssign(name, rhs) =>
+      self.assign(name, self.tie_local(name, self.eval(rhs, env)), env)
+    AUnpack(names, rhs) => {
+      let v = self.eval(rhs, env)
+      for i, x in unpack(names, v) {
+        self.assign(names[i], x, env) |> ignore
+      }
+      v
+    }
+    AFor(vars, iter, body) => {
+      self.no_loops_in_display()
+      self.each(iter, env, x => {
+        bind_vars(vars, x, env)
+        loop_body(() => self.eval(body, env))
+      })
+      Str("")
+    }
+    AWhile(cond, body) => {
+      self.no_loops_in_display()
+      let mut steps = 0
+      while condition(self.eval(cond, env), "while") {
+        self.count_step(steps)
+        steps += 1
+        if !loop_body(() => self.eval(body, env)) {
+          break
         }
       }
-      self.eval(result, inner)
+      Str("")
+    }
+    AComp(body, clauses, set) => {
+      let inner = env.copy()
+      let out : Array[Expr] = []
+      self.comprehend(body, clauses, 0, inner, out)
+      self.comp_value(out, set)
+    }
+    ABreak => raise EvalError(break_signal)
+    AContinue => raise EvalError(continue_signal)
+    AReturn(e) => {
+      self.ret_value = self.eval(e, env)
+      raise EvalError(return_signal)
     }
     ABin(op, a, b) => self.eval_bin(op, a, b, env)
     ACall(name, args) => self.call(name, args, env)
+  }
+}
+
+///|
+/// Sets a variable: in the scope `env`, or, at top level (in the body of a
+/// loop or if), the session's variable.
+fn Session::assign(
+  self : Session,
+  name : String,
+  v : Expr,
+  env : Map[String, Expr],
+) -> Expr raise EvalError {
+  if physical_equal(env, self.top_env) && !env.contains(name) {
+    if constant(name) is Some(_) {
+      raise EvalError("cannot assign to the constant '\{name}'")
+    }
+    let v = settle(v)
+    self.vars[name] = v
+    self.funcs.remove(name)
+    self.compiled.remove(name)
+    v
+  } else {
+    env[name] = v
+    v
+  }
+}
+
+///|
+/// The entries of a list for [a, b] = list.
+fn unpack(names : Array[String], v : Expr) -> Array[Expr] raise EvalError {
+  match v {
+    List(xs) if xs.length() == names.length() => xs
+    _ =>
+      raise EvalError(
+        "cannot split \{@expr.to_text(v)} into \{names.length()} values for [\{names.join(", ")}]",
+      )
+  }
+}
+
+///|
+/// Loops are not run to show a function's definition.
+fn Session::no_loops_in_display(self : Session) -> Unit raise EvalError {
+  if self.quote_user {
+    raise EvalError("a loop is not shown")
+  }
+}
+
+///|
+/// Runs one pass of a loop's body; false after a break.
+fn loop_body(run : () -> Expr raise EvalError) -> Bool raise EvalError {
+  let _ = run() catch {
+    EvalError(msg) => {
+      if msg == break_signal {
+        return false
+      } else if msg != continue_signal {
+        raise EvalError(msg)
+      }
+      Str("")
+    }
+  }
+  true
+}
+
+///|
+/// The truth of a loop's or a filter's condition.
+fn condition(c : Expr, what : String) -> Bool raise EvalError {
+  match bool_of(c) {
+    Some(b) => b
+    None =>
+      raise EvalError(
+        "\{what}: the condition \{@expr.to_text(c)} is neither true nor false",
+      )
+  }
+}
+
+///|
+/// Counts the passes of a while loop against the step limit.
+fn Session::count_step(self : Session, steps : Int) -> Unit raise EvalError {
+  if steps == self.max_steps {
+    raise EvalError(
+      "while: still running after \{steps} steps; maxsteps(oo) lifts the limit",
+    )
+  }
+}
+
+///|
+/// Binds the variables of a for to an element: one name, or several for
+/// the entries of a list.
+fn bind_vars(
+  vars : Array[String],
+  x : Expr,
+  env : Map[String, Expr],
+) -> Unit raise EvalError {
+  if vars.length() == 1 {
+    env[vars[0]] = x
+    return
+  }
+  match x {
+    List(xs) if xs.length() == vars.length() =>
+      for i, v in vars {
+        env[v] = xs[i]
+      }
+    _ =>
+      raise EvalError(
+        "for: cannot split \{@expr.to_text(x)} into \{vars.length()} values",
+      )
+  }
+}
+
+///|
+/// The integers of range(a), range(a, b) or range(a, b, step), or None
+/// if the bounds are not small integers.
+fn range_bounds(args : Array[Expr]) -> (Int, Int, Int)? raise EvalError {
+  let ints = args.map(a => a.as_int())
+  let (lo, hi, st) = match ints {
+    [Some(b)] => (1, b, 1)
+    [Some(a), Some(b)] => (a, b, 1)
+    [Some(a), Some(b), Some(s)] => (a, b, s)
+    _ => return None
+  }
+  if st == 0 {
+    raise EvalError("range: the step must not be 0")
+  }
+  Some((lo, hi, st))
+}
+
+///|
+/// Calls `f` on each element of a list or range, until it returns false.
+/// A range a..b is counted through, not built.
+fn Session::each(
+  self : Session,
+  iter : Ast,
+  env : Map[String, Expr],
+  f : (Expr) -> Bool raise EvalError,
+) -> Unit raise EvalError {
+  if iter is ACall("range", args) &&
+    args.length() >= 1 &&
+    args.length() <= 3 &&
+    !self.funcs.contains("range") &&
+    !env.contains("range") {
+    match range_bounds(self.eval_args(args, env)) {
+      Some((lo, hi, st)) => {
+        count_range(lo, hi, st, f)
+        return
+      }
+      None => ()
+    }
+  }
+  each_value(self.eval(iter, env), f)
+}
+
+///|
+fn count_range(
+  lo : Int,
+  hi : Int,
+  st : Int,
+  f : (Expr) -> Bool raise EvalError,
+) -> Unit raise EvalError {
+  let mut i = lo
+  while (st > 0 && i <= hi) || (st < 0 && i >= hi) {
+    if !f(Expr::int(i)) {
+      return
+    }
+    i += st
+  }
+}
+
+///|
+fn each_value(v : Expr, f : (Expr) -> Bool raise EvalError) -> Unit raise EvalError {
+  match v {
+    List(xs) =>
+      for x in xs {
+        if !f(x) {
+          return
+        }
+      }
+    Str(s) =>
+      for c in s {
+        if !f(Str(c.to_string())) {
+          return
+        }
+      }
+    _ =>
+      raise EvalError(
+        "for: \{@expr.to_text(v)} is not a list or a range to go through",
+      )
+  }
+}
+
+///|
+fn Session::comprehend(
+  self : Session,
+  body : Ast,
+  clauses : Array[Clause],
+  k : Int,
+  env : Map[String, Expr],
+  out : Array[Expr],
+) -> Unit raise EvalError {
+  if k == clauses.length() {
+    out.push(self.eval(body, env))
+    return
+  }
+  match clauses[k] {
+    CFor(vars, iter) =>
+      self.each(iter, env, x => {
+        bind_vars(vars, x, env)
+        self.comprehend(body, clauses, k + 1, env, out)
+        true
+      })
+    CIf(c) =>
+      if condition(self.eval(c, env), "if") {
+        self.comprehend(body, clauses, k + 1, env, out)
+      }
+  }
+}
+
+///|
+/// A comprehension's elements as a list, or as a set: sorted, each once.
+fn Session::comp_value(
+  self : Session,
+  out : Array[Expr],
+  set : Bool,
+) -> Expr raise EvalError {
+  if set {
+    self.builtin("union", [List(out)])
+  } else {
+    List(out)
   }
 }
 
@@ -754,13 +1099,31 @@ fn Session::step(self : Session, call : Tail) -> Tail raise EvalError {
           "\{fname} expects \{cf.nparams} argument(s), got \{vals.length()}",
         )
       }
-      self.exec_tail(cf.body, frame_for(vals, cf), cf)
+      self.run_body(cf, frame_for(vals, cf))
     }
     CallLambda(Sym(fname), vals) => CallFn(fname, vals)
     CallLambda(f, vals) =>
       match self.closure_of(f, vals) {
-        Some((cf, frame)) => self.exec_tail(cf.body, frame_for(frame, cf), cf)
+        Some((cf, frame)) => self.run_body(cf, frame_for(frame, cf))
         None => Done(apply_lambda(f, vals))
+      }
+  }
+}
+
+///|
+/// Runs a compiled body: a `return` gives the function's value, and a
+/// break or continue cannot leave it.
+fn Session::run_body(
+  self : Session,
+  cf : CompiledFn,
+  frame : Array[Expr],
+) -> Tail raise EvalError {
+  self.exec_tail(cf.body, frame, cf) catch {
+    EvalError(msg) =>
+      if msg == return_signal {
+        Done(self.ret_value)
+      } else {
+        raise EvalError(stray_signal(msg))
       }
   }
 }

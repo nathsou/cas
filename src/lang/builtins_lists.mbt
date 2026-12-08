@@ -184,6 +184,39 @@ fn Session::list_builtin(
       }
       Bool(!want)
     }
+    "replace_at" => {
+      arity(name, a, 3, 3)
+      let xs = list_arg(a[0], name).copy()
+      let k = int_arg(a[1], "the index")
+      let j = if k < 0 { xs.length() + k } else { k - 1 }
+      if j < 0 || j >= xs.length() {
+        raise EvalError("index \{k} out of range (length \{xs.length()})")
+      }
+      xs[j] = a[2]
+      List(xs)
+    }
+    "enumerate" => {
+      arity(name, a, 1, 1)
+      List(list_arg(a[0], name).mapi((i, x) => List([Expr::int(i + 1), x])))
+    }
+    "print" => {
+      // Shown as outputs of the cell, in order (see `take_printed`).
+      if a.length() == 1 {
+        self.printed.push(a[0])
+      } else {
+        self.printed.push(
+          Str(
+            a
+            .map(x => match x {
+              Str(s) => s
+              _ => @expr.to_text(x)
+            })
+            .join(" "),
+          ),
+        )
+      }
+      Str("")
+    }
     "append" | "prepend" => {
       arity(name, a, 2, 2)
       let xs = list_arg(a[0], name).copy()

@@ -28,24 +28,39 @@ pub fn quote_ast(a : Ast) -> Expr {
     AIndex(x, i) => Fn("index", [quote_ast(x), quote_ast(i)])
     ALambda(ps, body) =>
       Fn("Lambda", [List(ps.map(p => Expr::Sym(p))), quote_ast(body)])
-    ABlock(items, result) => quote_block(items, result, quote_ast)
+    ABlock(stmts, _) => quote_block(stmts, quote_ast)
+    AAssign(_, x) | AUnpack(_, x) | AReturn(x) => quote_ast(x)
+    AFor(vars, iter, body) =>
+      Fn("for", [List(vars.map(v => Expr::Sym(v))), quote_ast(iter), quote_ast(body)])
+    AWhile(c, body) => Fn("while", [quote_ast(c), quote_ast(body)])
+    AComp(body, clauses, _) => {
+      let parts = [quote_ast(body)]
+      for c in clauses {
+        match c {
+          CFor(vars, iter) =>
+            parts.push(Fn("for", [List(vars.map(v => Expr::Sym(v))), quote_ast(iter)]))
+          CIf(c) => parts.push(Fn("if", [quote_ast(c)]))
+        }
+      }
+      Fn("comprehension", parts)
+    }
+    ABreak => Sym("break")
+    AContinue => Sym("continue")
   }
 }
 
 ///|
-/// A block as the expression it comes to: its local values substituted
-/// into its result, in order.
-pub fn quote_block(
-  items : Array[(String, Ast)],
-  result : Ast,
-  quote : (Ast) -> Expr,
-) -> Expr {
+/// A block as the expression it comes to: the values it assigns substituted
+/// into its last statement, in order.
+pub fn quote_block(stmts : Array[Ast], quote : (Ast) -> Expr) -> Expr {
   let m : Map[String, Expr] = Map([])
-  for item in items {
-    let v = @expr.subs_map(quote(item.1), m)
-    if item.0 != "" {
-      m[item.0] = v
+  let mut last : Expr = Str("")
+  for st in stmts {
+    let v = @expr.subs_map(quote(st), m)
+    if st is AAssign(name, _) {
+      m[name] = v
     }
+    last = v
   }
-  @expr.subs_map(quote(result), m)
+  last
 }

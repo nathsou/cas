@@ -7,6 +7,7 @@ A program is a sequence of statements, one per line or separated by `;`. A state
 - `t -> e` (or `(a, b) -> e`) is an anonymous function, a **lambda**, for `map`, `select`, `fold`, `nest` and `while`.
 - `if(c, a, b)` chooses; recursion and `while` repeat. A call that is the last thing a function does (a **tail call**) runs in a loop, so tail recursion has no depth limit.
 - `{ … }` is a **block**: statements on separate lines or separated by `;`, with variables and functions local to the block. Its value is that of its last statement.
+- `if c { … } else { … }`, `for x in xs { … }` and `while c { … }` are the usual **statements**, with `break`, `continue` and `return`. `[e for x in xs if c]` is a **list comprehension**, and `{e for x in xs}` and `{a, b, c}` are **sets**.
 - `x |> f(a)` is a **pipe**: it is `f(x, a)`, so that steps read from left to right instead of from the inside out. `x.f(a)` is the same as a **method call**.
 
 With recursion or `while`, the language is Turing complete. Loops are limited to a million steps by default, so that a mistake ends with an error rather than a hang: `maxsteps` changes the limit.
@@ -69,6 +70,126 @@ h(x) = if(x < 0, x^2, sqrt(x))
 [9, 2]
 > map(t -> { u = t + 1; u^2 }, [1, 2, 3])
 [4, 9, 16]
+```
+
+### Conditions
+
+`if c { … } else { … }` runs one of its two bodies; `else if` chains further tests, and `else` may start the next line. Its value is that of the body it runs, so it can also be used as an expression:
+```
+> sign(x) = if x > 0 { 1 } else if x < 0 { -1 } else { 0 }
+sign(x) = if(x > 0, 1, if(x < 0, -1, 0))
+> [sign(-3), sign(0), sign(2)]
+[-1, 0, 1]
+> grade(s) = if s >= 90 { "A" } else if s >= 80 { "B" } else { "C" }
+grade(s) = if(s >= 90, A, if(s >= 80, B, C))
+> map(grade, [95, 85, 50])
+[A, B, C]
+```
+The condition is anything that `if(c, a, b)` accepts, `and`, `or`, `not` and `x in xs` included. The function form `if(c, a, b)` remains.
+
+### Loops
+
+`for x in xs { … }` runs its body for each element of a list. `a..b` is the range of integers from *a* to *b*, as `range(a, b)`; a loop through a range counts without building the list. `while c { … }` runs its body as long as *c* is true:
+```
+> s = 0
+s = 0
+> for k in 1..100 { s += k }
+> s
+5050
+> n = 27; steps = 0
+steps = 0
+> while n != 1 { n = if mod(n, 2) == 0 { n/2 } else { 3n + 1 }; steps += 1 }
+> steps
+111
+```
+The bodies of `if`, `for` and `while` are not blocks of their own: assignments in them change the variables around them, those of the enclosing block or function, or, at top level, the notebook's variables. The variable of a `for` at top level lasts only for the loop.
+
+`break` leaves a loop, `continue` goes on to the next pass, and `return` leaves the function with a value:
+```
+> first_prime_above(n) = {
+|   for k in n + 1..2n {
+|     if isprime(k) { return k }
+|   }
+| }
+first_prime_above(n) = (defined)
+> first_prime_above(1000)
+1009
+> odd_sum(n) = {
+|   s = 0
+|   for k in 1..n {
+|     if mod(k, 2) == 0 { continue }
+|     if k > 9 { break }
+|     s += k
+|   }
+|   s
+| }
+odd_sum(n) = (defined)
+> odd_sum(100)
+25
+```
+`for [a, b] in pairs` takes the elements of a list of pairs apart, as with `enumerate` and `zip`:
+```
+> for [k, p] in enumerate(primes(10)) { print(k, p) }
+1 2
+2 3
+3 5
+4 7
+```
+A `while` loop stops with an error after a million passes, as recursion does; `maxsteps` changes the limit.
+
+### Assignments
+
+`x += a`, `x -= a`, `x *= a` and `x /= a` update a variable, `xs[k] = v` replaces an element of a list (and `m[i, j] = v` an entry of a matrix), and `[a, b] = [c, d]` assigns several variables at once, all values being computed first:
+```
+> fib(n) = {
+|   [a, b] = [0, 1]
+|   for k in 1..n { [a, b] = [b, a + b] }
+|   a
+| }
+fib(n) = (defined)
+> fib(100)
+354224848179261915075
+> v = [1, 2, 3]
+v = [1, 2, 3]
+> v[2] *= 10
+v = [1, 20, 3]
+```
+Inside a block or a function, `i` and `e` can be variables, as in `for i in 1..n`: they then hide the imaginary unit (still `I`) and Euler's number (still `E`).
+
+### Comprehensions and sets
+
+`[e for x in xs]` is the list of the values of *e* for each element of *xs*; `if c` keeps only the elements for which *c* is true, and several `for` make every combination:
+```
+> [k^2 for k in 1..10]
+[1, 4, 9, 16, 25, 36, 49, 64, 81, 100]
+> [p for p in 1..60 if isprime(p) and isprime(p + 2)]
+[3, 5, 11, 17, 29, 41, 59]
+> [[a, b] for a in 1..3 for b in a..3]
+[[1, 1], [1, 2], [1, 3], [2, 2], [2, 3], [3, 3]]
+> [[a, b, c] for c in 1..20 for b in 1..c for a in 1..b if a^2 + b^2 == c^2]
+[[3, 4, 5], [6, 8, 10], [5, 12, 13], [9, 12, 15], [8, 15, 17], [12, 16, 20]]
+```
+Braces make a set, sorted and without repetitions, as the set functions give: `{a, b, c}`, or a set comprehension `{e for x in xs}`. `{}` is the empty set. (`{x}` alone is a block; write `{x,}` for a set of one element.) `x in xs` tests membership:
+```
+> {3, 1, 2, 3}
+[1, 2, 3]
+> {mod(k^2, 10) for k in 1..100}
+[0, 1, 4, 5, 6, 9]
+> union({1, 2}, {2, 3})
+[1, 2, 3]
+> 7 in {k^2 + 3 for k in 1..5}
+true
+```
+
+### Output
+
+`print` shows values as outputs of the cell, from inside a loop or a function:
+```
+> for n in 1..4 { print("n =", n, "and n! =", n!) }
+n = 1 and n! = 1
+n = 2 and n! = 2
+n = 3 and n! = 6
+n = 4 and n! = 24
 ```
 
 ### Pipes and method calls
@@ -207,6 +328,62 @@ nan
 ### See also
 latex
 
+## print
+
+`print(e)` shows the value of *e* as an output of the cell, and gives nothing.
+
+`print(a, b, …)` shows its arguments on one line, separated by spaces.
+
+### Details
+- Outputs of `print` appear in order, before the output of the statement that printed them, and also when that statement then fails.
+- Use it to show values from inside a loop or a function, which otherwise show only their final value.
+- One argument is shown as any result is: a formula, or a plot. Several are joined as text.
+
+### Examples
+#### Basic examples
+```
+> print(x^2/2)
+x^2/2
+> print("x =", 3)
+x = 3
+```
+#### Scope
+In a loop:
+```
+> for n in 1..4 { print(n, n!) }
+1 1
+2 2
+3 6
+4 24
+```
+Plots:
+```
+> for k in 1..2 { print(plot(sin(k x), x, 0, pi)) }
+(plot of sin(x))
+(plot of sin(2*x))
+```
+#### Applications
+The steps of Euclid's algorithm:
+```
+> euclid(a, b) = {
+|   while b != 0 {
+|     print(a, "=", floor(a/b), "*", b, "+", mod(a, b))
+|     [a, b] = [b, mod(a, b)]
+|   }
+|   a
+| }
+euclid(a, b) = (defined)
+> euclid(1071, 462)
+1071 = 2 * 462 + 147
+462 = 3 * 147 + 21
+147 = 7 * 21 + 0
+21
+```
+
+### See also
+text
+
+
 ## if
 
 `if(c, a, b)` gives *a* if the condition *c* is true, and *b* if it is false.
@@ -214,6 +391,7 @@ latex
 `if(c, a)` gives *a* if *c* is true, and nothing otherwise.
 
 ### Details
+- `if c { … } else if d { … } else { … }` is the same function, written with bodies of statements: see the overview of this topic.
 - Only the chosen branch is evaluated, so `if` can guard a recursion or an error.
 - The condition can be `true`/`false`, a comparison (`<`, `<=`, `>`, `>=`, `!=`), an equation (`==` or `=`), or a combination with `and`, `or` and `not`. An equation is true when the difference of its two sides simplifies to 0. A number counts as true when it is nonzero.
 - A condition that cannot be decided, because it depends on a symbol, gives an error.
@@ -501,6 +679,7 @@ nest, foldlist, listplot
 `while(test, f, x, max)` stops with an error after *max* steps.
 
 ### Details
+- The statement `while c { … }` repeats statements as long as *c* is true; this function form repeats a function on a value.
 - `while(x, test, f)`, with the start value first, is the same, so that `x |> while(test, f)` works.
 - `test` and *f* are functions of one argument. If `test(x)` is false at the start, *x* is returned unchanged.
 - The number of steps is limited by `maxsteps()` (a million by default) unless *max* is given; `oo` removes the limit.

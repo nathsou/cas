@@ -55,16 +55,38 @@ fn collect_uses(a : Ast, bound : Array[String], out : Array[String]) -> Unit {
       inner.push_iter(ps.iter())
       collect_uses(body, inner, out)
     }
-    ABlock(items, result) => {
+    ABlock(stmts, _) => {
       let inner = bound.copy()
-      for item in items {
-        collect_uses(item.1, inner, out)
-        if item.0 != "" {
-          inner.push(item.0)
+      for st in stmts {
+        collect_uses(st, inner, out)
+        for n in assigned_names([st]) {
+          inner.push(n)
         }
       }
-      collect_uses(result, inner, out)
     }
+    AAssign(_, x) | AUnpack(_, x) | AReturn(x) => collect_uses(x, bound, out)
+    AFor(vars, iter, body) => {
+      collect_uses(iter, bound, out)
+      collect_uses(body, bound + vars, out)
+    }
+    AWhile(c, body) => {
+      collect_uses(c, bound, out)
+      collect_uses(body, bound, out)
+    }
+    AComp(body, clauses, _) => {
+      let inner = bound.copy()
+      for c in clauses {
+        match c {
+          CFor(vars, iter) => {
+            collect_uses(iter, inner, out)
+            inner.push_iter(vars.iter())
+          }
+          CIf(c) => collect_uses(c, inner, out)
+        }
+      }
+      collect_uses(body, inner, out)
+    }
+    ABreak | AContinue => ()
   }
 }
 
@@ -87,10 +109,40 @@ pub fn analyze(src : String) -> (Array[String], Array[String]) raise LangError {
           defs.push(n)
         }
       }
-      ExprStmt(e) => collect_uses(e, [], uses)
+      ExprStmt(e) => {
+        collect_uses(e, [], uses)
+        // Assignments in the body of a loop or if at top level set
+        // variables of the session.
+        for n in top_assigned(e) {
+          if !defs.contains(n) {
+            defs.push(n)
+          }
+        }
+      }
     }
   }
   // A name defined earlier in the same cell is not an outside dependency,
   // but a name used before its definition (x = x + 1) still is.
   (defs, uses)
+}
+
+///|
+/// The session variables a top-level statement assigns: assignments in the
+/// bodies of its loops and ifs, but not the variables of its for loops,
+/// which last only as long as the statement.
+fn top_assigned(e : Ast) -> Array[String] {
+  let loop_vars : Array[String] = []
+  fn walk(a : Ast) {
+    match a {
+      AFor(vars, _, body) => {
+        loop_vars.push_iter(vars.iter())
+        walk(body)
+      }
+      ABlock(xs, false) | ACall(_, xs) => xs.each(walk)
+      AWhile(_, body) => walk(body)
+      _ => ()
+    }
+  }
+  walk(e)
+  assigned_names([e]).filter(n => !loop_vars.contains(n))
 }

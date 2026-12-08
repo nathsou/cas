@@ -251,3 +251,50 @@ test "blocks and pipes" {
   let s = @lang.analyze("y = { a = 2; a b }") catch { _ => ([], []) }
   inspect(s, content="([y], [b])")
 }
+
+///|
+test "statements and comprehensions" {
+  inspect(
+    run(
+      #|[k^2 for k in 1..4 if k != 2]
+      #|{mod(k, 3) for k in 1..10}
+      #|s = 0
+      #|for k in 1..10 { s += k }
+      #|s
+      #|f(n) = {
+      #|  t = 0
+      #|  for k in 1..n {
+      #|    if k > 4 { break }
+      #|    t += k
+      #|  }
+      #|  t
+      #|}
+      #|f(100)
+      #|g(n) = { while n > 10 { n = n/2 }; return n }
+      #|g(100)
+      #|[a, b] = [1, 2]
+      #|xs = [1, 2, 3]
+      #|xs[1] = a + b
+      #|3 in xs
+    ),
+    content=(
+      #|[1, 9, 16]
+      #|[0, 1, 2]
+      #|s := 0
+      #|
+      #|55
+      #|f(n) := (defined)
+      #|10
+      #|g(n) := (defined)
+      #|25/4
+      #|[1, 2]
+      #|xs := [1, 2, 3]
+      #|xs := [3, 2, 3]
+      #|true
+    ),
+  )
+  let (defs, _) = @lang.analyze("for k in 1..3 { total = k }") catch {
+    _ => ([], [])
+  }
+  inspect(defs, content="[total]")
+}

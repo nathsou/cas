@@ -236,12 +236,22 @@ pub fn kernel_eval(src : String) -> String {
   session.recover()
   try {
     let stmts = @lang.parse_program(src)
+    // Values given to print, shown before the statement's own output (and
+    // also when it fails).
+    let flush_printed = (st : @lang.Stmt) => for v in session.take_printed() {
+      let shown : @lang.Stmt = { kind: st.kind, silent: false, line: st.line }
+      match (try output_for(shown, Value(v)) catch { _ => None }) {
+        Some(j) => outputs.push(j)
+        None => ()
+      }
+    }
     for st in stmts {
       let mut res : Result[@lang.Outcome, @lang.EvalError]? = None
       let depth = Ref::new(0)
       if overflowed(fn() {
           res = Some(try Ok(session.run_stmt(st)) catch { e => Err(e) })
         }, fn() { depth.val = session.depth }) {
+        flush_printed(st)
         result["error"] = {
           "message": str(
             "recursion too deep: the stack ran out \{depth.val} calls deep. A function whose recursive call is its last step (a tail call) can recurse without limit, and fold, nest and while loop without recursion.",
@@ -252,6 +262,7 @@ pub fn kernel_eval(src : String) -> String {
         ok = false
         break
       }
+      flush_printed(st)
       let o = res.unwrap().unwrap_or_error() catch {
         @lang.EvalError(msg) => {
           result["error"] = {
@@ -410,7 +421,8 @@ fn quote(a : @lang.Ast) -> Expr {
     AIndex(x, i) => Fn("index", [quote(x), quote(i)])
     ALambda(ps, body) =>
       Fn("Lambda", [List(ps.map(p => Expr::Sym(p))), quote(body)])
-    ABlock(items, result) => @lang.quote_block(items, result, quote)
+    ABlock(stmts, _) => @lang.quote_block(stmts, quote)
+    _ => @lang.quote_ast(a)
   }
 }
 
