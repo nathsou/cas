@@ -411,6 +411,10 @@ fn Parser::parse_statement(self : Parser) -> StmtKind raise LangError {
       _ => raise self.fail("cannot assign to this expression")
     }
   }
+  // append(xs, x) as a statement assigns xs.
+  if e is AAssign(name, rhs) && !self.is_op("=") && !self.is_op(":=") {
+    return Assign(name, rhs)
+  }
   let assign = self.is_op(":=") ||
     (self.is_op("=") &&
     (match e {
@@ -443,6 +447,22 @@ fn Parser::parse_statement(self : Parser) -> StmtKind raise LangError {
 ///|
 fn Parser::at_compound(self : Parser) -> Bool {
   self.peek() is TOp("+=" | "-=" | "*=" | "/=")
+}
+
+///|
+/// append(xs, x) and prepend(xs, x) change the variable xs (or the element
+/// xs[k] of one): they are xs = appended(xs, x). On anything else, such as
+/// a list written out, they give the new list.
+fn mutating_call(name : String, args : Array[Ast]) -> Ast {
+  guard name is ("append" | "prepend") && args.length() == 2 else {
+    return ACall(name, args)
+  }
+  let pure = ACall(name + "ed", args)
+  match index_target(args[0]) {
+    Some((target, [])) => AAssign(target, pure)
+    Some((target, idx)) => AAssign(target, replace_at(AIdent(target), idx, pure))
+    None => pure
+  }
 }
 
 ///|
@@ -555,7 +575,7 @@ fn Parser::pipe_into(self : Parser, x : Ast, rhs : Ast) -> Ast raise LangError {
   }
   match rhs {
     AIdent(f) => ACall(f, [x])
-    ACall(f, args) => ACall(f, [x, ..args])
+    ACall(f, args) => mutating_call(f, [x, ..args])
     ALambda([p], body) => ABlock([AAssign(p, x), body], true)
     ALambda(_, _) =>
       raise self.fail("only a function of one argument can take a piped value")
@@ -839,7 +859,7 @@ fn Parser::parse_primary(self : Parser) -> Ast raise LangError {
         paren.col == id_tok.col + name.to_array().length()
       if self.is_op("(") && (adjacent || is_call_name(name)) {
         self.advance() |> ignore
-        ACall(name, self.parse_args(")"))
+        mutating_call(name, self.parse_args(")"))
       } else {
         AIdent(name)
       }

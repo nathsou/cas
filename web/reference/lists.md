@@ -898,44 +898,123 @@ any, select
 
 ## append
 
-`append(xs, x)` gives *xs* with *x* added at the end.
+`append(xs, x)` adds *x* at the end of the list in the variable *xs*, and gives the new list.
 
 ### Details
-- To add the elements of a list, use `join`: `append([1], [2])` is `[1, [2]]`.
+- `append` changes the variable: `append(xs, x)` is `xs = appended(xs, x)`, and `xs.append(x)` is the same. It also works on an entry of a list, as in `append(m[2], x)`.
+- Other variables that held the list keep their value: after `ys = xs; append(xs, 1)`, *ys* is unchanged.
+- Given a list rather than a variable, as in `append([1, 2], 3)`, it gives the new list.
+- In a loop, the list is extended in place when nothing else holds it, so building a list of *n* elements one at a time takes time proportional to *n*.
+- To add the elements of a list, use `join`: `append(xs, [2])` adds the list `[2]` as one element.
 
 ### Examples
 #### Basic examples
 ```
-> append([1, 2], 3)
+> xs = [1, 2]
+xs = [1, 2]
+> append(xs, 3)
+xs = [1, 2, 3]
+> xs
 [1, 2, 3]
-> append([1], [2])
+```
+As a method:
+```
+> xs = []
+xs = []
+> xs.append(5)
+xs = [5]
+```
+#### Scope
+In the body of a loop:
+```
+> squares = []
+squares = []
+> for k in 1..5 { append(squares, k^2) }
+
+> squares
+[1, 4, 9, 16, 25]
+```
+In a function, on a local list:
+```
+> evens(n) = {
+|   out = []
+|   for k in 1..n { if mod(k, 2) == 0 { append(out, k) } }
+|   out
+| }
+evens(n) = (defined)
+> evens(10)
+[2, 4, 6, 8, 10]
+```
+#### Properties and relations
+Other variables keep the list they had:
+```
+> xs = [1]; ys = xs
+ys = [1]
+> append(xs, 2)
+xs = [1, 2]
+> ys
+[1]
+```
+
+### See also
+appended, prepend, join
+
+## appended
+
+`appended(xs, x)` gives a new list: *xs* with *x* added at the end. *xs* itself is unchanged.
+
+### Examples
+#### Basic examples
+```
+> appended([1, 2], 3)
+[1, 2, 3]
+> appended([1], [2])
 [1, [2]]
 ```
 #### Applications
 The Collatz path of 6, built one step at a time:
 ```
-> step(p) = append(p, if(mod(last(p), 2) == 0, last(p)/2, 3 last(p) + 1))
+> step(p) = appended(p, if(mod(last(p), 2) == 0, last(p)/2, 3 last(p) + 1))
 step(p) = (defined)
 > nest(step, [6], 8)
 [6, 3, 10, 5, 16, 8, 4, 2, 1]
 ```
 
 ### See also
-prepend, join
+append, prepended, join
 
 ## prepend
 
-`prepend(xs, x)` gives *xs* with *x* added at the start.
+`prepend(xs, x)` adds *x* at the start of the list in the variable *xs*, and gives the new list.
+
+### Details
+- Like `append`, it changes the variable; `prepended` gives a new list instead.
 
 ### Examples
 #### Basic examples
 ```
-> prepend([1, 2], 0)
+> xs = [1, 2]
+xs = [1, 2]
+> prepend(xs, 0)
+xs = [0, 1, 2]
+```
+
+### See also
+prepended, append, join
+
+## prepended
+
+`prepended(xs, x)` gives a new list: *xs* with *x* added at the start. *xs* itself is unchanged.
+
+### Examples
+#### Basic examples
+```
+> prepended([1, 2], 0)
 [0, 1, 2]
 ```
 
 ### See also
-append, join
+prepend, appended, join
 
 ## replace_at
 

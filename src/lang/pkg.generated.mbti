@@ -116,6 +116,7 @@ pub struct Session {
   mut max_steps : Int32
   mut rng : Rng
   mut top_env : Map[String, @expr.Expr]
+  owned : Array[(Map[String, @expr.Expr], String, @expr.Expr)]
   printed : Array[@expr.Expr]
   mut ret_value : @expr.Expr
 }

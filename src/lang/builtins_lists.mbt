@@ -217,10 +217,10 @@ fn Session::list_builtin(
       }
       Str("")
     }
-    "append" | "prepend" => {
+    "append" | "prepend" | "appended" | "prepended" => {
       arity(name, a, 2, 2)
       let xs = list_arg(a[0], name).copy()
-      if name == "append" {
+      if name == "append" || name == "appended" {
         xs.push(a[1])
       } else {
         xs.insert(0, a[1])

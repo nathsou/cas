@@ -220,10 +220,12 @@ let doc_source : String =
   #|tally(xs: list) | Each distinct element with the number of times it occurs. | tally([a, b, a, c, a]) | counts
   #|any(f?: function, xs: list) | True when f is true for some element; any(xs) when some element is true. | any(isprime, [4, 6, 7]) |
   #|all(f?: function, xs: list) | True when f is true for every element; all(xs) when every element is true. | all(t -> t > 0, [1, 2, 3]) |
-  #|append(xs: list, x: expr) | xs with x added at the end. | append([1, 2], 3) |
+  #|append(xs: list, x: expr) | Add x at the end of the list in the variable xs, and give the new list. | xs = [1, 2]; append(xs, 3) |
+  #|appended(xs: list, x: expr) | A new list: xs with x added at the end; xs itself is unchanged. | appended([1, 2], 3) |
   #|replace_at(xs: list, k: integer, x: expr) | xs with its k-th element replaced by x; xs[k] = x in a program. | replace_at([1, 2, 3], 2, x) |
   #|enumerate(xs: list) | The elements with their positions: [[1, x1], [2, x2], …]. | enumerate([a, b, c]) |
-  #|prepend(xs: list, x: expr) | xs with x added at the start. | prepend([1, 2], 0) |
+  #|prepend(xs: list, x: expr) | Add x at the start of the list in the variable xs, and give the new list. | xs = [1, 2]; prepend(xs, 0) |
+  #|prepended(xs: list, x: expr) | A new list: xs with x added at the start; xs itself is unchanged. | prepended([1, 2], 0) |
   #|partition(xs: list, n: integer, step?: integer) | Consecutive pieces of n elements; with a step, overlapping windows. | partition(range(7), 3) | chunks
   #|sortby(xs: list, f: function) | The elements sorted by the values of f. | sortby([-3, 1, -2], abs) | sort_by
   #|argmax(xs: list) | Position of the largest element. | argmax([3, 9, 2]) |

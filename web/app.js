@@ -882,6 +882,7 @@ function onKey(e, cell) {
     else focusCell(cells[i + 1]);
     return;
   }
+  if (cell.type === 'code' && editIndentation(e, ta)) return;
   if (e.key === 'Tab' && !e.shiftKey) {
     e.preventDefault();
     const word = wordBefore(ta);
@@ -929,10 +930,103 @@ function onKey(e, cell) {
     insertText(ta, e.key + sel + pairs[e.key], 1 + sel.length);
     return;
   }
-  if ((e.key === ')' || e.key === ']') && ta.value[ta.selectionStart] === e.key && ta.selectionStart === ta.selectionEnd) {
+  if ((e.key === ')' || e.key === ']' || e.key === '}') && ta.value[ta.selectionStart] === e.key && ta.selectionStart === ta.selectionEnd) {
     e.preventDefault();
     ta.setSelectionRange(ta.selectionStart + 1, ta.selectionStart + 1);
   }
+}
+
+// --- Indentation in code cells ----------------------------------------------
+const INDENT = '  ';
+const OPENERS = { ')': '(', ']': '[', '}': '{' };
+
+/** Replaces the selection with `text` as typing would, so that undo works. */
+function typeText(ta, text, caretOffset = text.length) {
+  const s = ta.selectionStart;
+  const ok = text === '' ? document.execCommand('delete') : document.execCommand('insertText', false, text);
+  if (!ok) {
+    ta.setRangeText(text, s, ta.selectionEnd, 'end');
+    ta.dispatchEvent(new Event('input'));
+  }
+  ta.setSelectionRange(s + caretOffset, s + caretOffset);
+}
+
+/** The position of the bracket that the closing one typed at `pos` closes, or -1. */
+function matchingOpen(v, pos, closer) {
+  const opener = OPENERS[closer];
+  let depth = 0;
+  for (let i = pos - 1; i >= 0; i--) {
+    if (v[i] === closer) depth++;
+    else if (v[i] === opener && depth-- === 0) return i;
+  }
+  return -1;
+}
+
+const indentOf = (v, pos) => {
+  const start = v.lastIndexOf('\n', pos - 1) + 1;
+  return { start, indent: v.slice(start).match(/^[ \t]*/)[0] };
+};
+
+/**
+ * Enter keeps the indentation of the line, one level more after an opening
+ * bracket; a closing bracket typed on an empty line lines up with its
+ * opening one; Shift+Tab and Tab on several lines shift them; Backspace in
+ * the indentation removes one level. True when the key was handled.
+ */
+function editIndentation(e, ta) {
+  const v = ta.value, s = ta.selectionStart, end = ta.selectionEnd;
+  const plain = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (e.key === 'Enter' && plain) {
+    e.preventDefault();
+    const { start, indent: full } = indentOf(v, s);
+    const indent = full.slice(0, s - start);
+    const before = v.slice(start, s).replace(/#.*$/, '').trimEnd();
+    const opens = /[{([]$/.test(before);
+    const inner = indent + (opens ? INDENT : '');
+    // Between brackets, { | }: the closing one goes on a line of its own.
+    if (opens && /^[})\]]/.test(v.slice(end))) typeText(ta, '\n' + inner + '\n' + indent, 1 + inner.length);
+    else typeText(ta, '\n' + inner);
+    return true;
+  }
+  if (OPENERS[e.key] && plain && s === end) {
+    const { start } = indentOf(v, s);
+    if (!/^[ \t]*$/.test(v.slice(start, s))) return false;
+    const open = matchingOpen(v, s, e.key);
+    if (open < 0) return false;
+    e.preventDefault();
+    const target = indentOf(v, open).indent;
+    ta.setSelectionRange(start, s);
+    // The closing bracket may already be there, inserted with its opener.
+    if (v[s] === e.key) { typeText(ta, target); ta.setSelectionRange(start + target.length + 1, start + target.length + 1); }
+    else typeText(ta, target + e.key);
+    return true;
+  }
+  if (e.key === 'Tab' && (e.shiftKey || v.slice(s, end).includes('\n'))) {
+    e.preventDefault();
+    const from = v.lastIndexOf('\n', s - 1) + 1;
+    const to = end > s && v[end - 1] === '\n' ? end - 1 : (v.indexOf('\n', end) + 1 || v.length + 1) - 1;
+    const lines = v.slice(from, to).split('\n');
+    const shifted = lines.map((l) => (e.shiftKey ? l.replace(/^ {1,2}|^\t/, '') : l.trim() ? INDENT + l : l));
+    const text = shifted.join('\n');
+    ta.setSelectionRange(from, to);
+    typeText(ta, text);
+    if (s === end) {
+      const moved = Math.max(from, s + shifted[0].length - lines[0].length);
+      ta.setSelectionRange(moved, moved);
+    } else ta.setSelectionRange(from, from + text.length);
+    return true;
+  }
+  if (e.key === 'Backspace' && plain && s === end) {
+    const { start } = indentOf(v, s);
+    const lead = v.slice(start, s);
+    if (!lead || !/^ +$/.test(lead)) return false;
+    e.preventDefault();
+    const k = lead.length % INDENT.length || INDENT.length;
+    ta.setSelectionRange(s - k, s);
+    typeText(ta, '');
+    return true;
+  }
+  return false;
 }
 
 function insertText(ta, text, caretOffset = text.length) {

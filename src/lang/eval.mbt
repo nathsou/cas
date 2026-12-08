@@ -28,6 +28,10 @@ pub struct Session {
   // The variables of the statement being run at top level: assignments
   // there, in the body of a for, while or if, set the session's variables.
   mut top_env : Map[String, Expr]
+  // Lists that append(xs, x) in the body of a loop may mutate: the scope
+  // and name of the variable, and the list it owns (made by an earlier
+  // append to it, and not read since). See `Session::loop_stmt`.
+  owned : Array[(Map[String, Expr], String, Expr)]
   // Values given to print, for the kernel to show.
   printed : Array[Expr]
   // The value of the `return` being carried out.
@@ -67,6 +71,7 @@ pub fn Session::new() -> Session {
     max_steps: default_max_steps,
     rng: Rng::new(@num.Integer::from_int(20260101)),
     top_env: Map([]),
+    owned: [],
     printed: [],
     ret_value: Str(""),
   }
@@ -194,6 +199,7 @@ fn stray_signal(msg : String) -> String {
 ///|
 pub fn Session::run_stmt(self : Session, st : Stmt) -> Outcome raise EvalError {
   self.top_env = Map([])
+  self.owned.clear()
   self.run_stmt_kind(st) catch {
     EvalError(msg) => raise EvalError(stray_signal(msg))
   }
@@ -294,7 +300,10 @@ fn Session::eval_other(
   match ast {
     ANum(s) => num_literal(s)
     AStr(s) => Str(s)
-    AIdent(name) =>
+    AIdent(name) => {
+      if !self.owned.is_empty() {
+        self.disown(name)
+      }
       match env.get(name) {
         Some(v) => v
         None =>
@@ -307,6 +316,7 @@ fn Session::eval_other(
               }
           }
       }
+    }
     AList(items) => List(items.map(i => self.eval(i, env)))
     ANeg(a) => negate(self.eval(a, env))
     APostfix(op, a) => postfix_value(op, self.eval(a, env))
@@ -342,7 +352,7 @@ fn Session::eval_other(
       self.no_loops_in_display()
       self.each(iter, env, x => {
         bind_vars(vars, x, env)
-        loop_body(() => self.eval(body, env))
+        loop_body(() => self.loop_stmt(body, env))
       })
       Str("")
     }
@@ -352,7 +362,7 @@ fn Session::eval_other(
       while condition(self.eval(cond, env), "while") {
         self.count_step(steps)
         steps += 1
-        if !loop_body(() => self.eval(body, env)) {
+        if !loop_body(() => self.loop_stmt(body, env)) {
           break
         }
       }
@@ -373,6 +383,68 @@ fn Session::eval_other(
     ABin(op, a, b) => self.eval_bin(op, a, b, env)
     ACall(name, args) => self.call(name, args, env)
   }
+}
+
+///|
+/// Runs a statement of the body of a loop, whose value is unused: there
+/// append(xs, x) adds x to the list in xs in place when xs owns it.
+fn Session::loop_stmt(
+  self : Session,
+  st : Ast,
+  env : Map[String, Expr],
+) -> Expr raise EvalError {
+  match st {
+    AAssign(name, ACall("appended" | "prepended" as op, [AIdent(m), x])) if m ==
+      name && !self.funcs.contains(op) => {
+      let v = self.eval(x, env)
+      let scope = if env.contains(name) {
+        env
+      } else if physical_equal(env, self.top_env) {
+        self.vars
+      } else {
+        return self.eval(st, env)
+      }
+      let cur = scope.get(name).unwrap_or(Sym(name))
+      let owns = self.owned.search_by(o => physical_equal(o.0, scope) &&
+        o.1 == name)
+      match (cur, owns) {
+        (List(xs), Some(k)) if physical_equal(cur, self.owned[k].2) => {
+          let v = if physical_equal(scope, self.vars) { settle(v) } else { v }
+          if op == "prepended" {
+            xs.insert(0, v)
+          } else {
+            xs.push(v)
+          }
+        }
+        _ => {
+          let stored = self.assign(name, self.apply(Sym(op), [cur, v]), env)
+          match owns {
+            Some(k) => self.owned[k] = (scope, name, stored)
+            None => self.owned.push((scope, name, stored))
+          }
+        }
+      }
+      Str("")
+    }
+    ABlock(stmts, false) => {
+      for s in stmts {
+        self.loop_stmt(s, env) |> ignore
+      }
+      Str("")
+    }
+    ACall("if", args) =>
+      match self.if_branch(args, env) {
+        Take(a) => self.loop_stmt(a, env)
+        Value(v) => v
+      }
+    _ => self.eval(st, env)
+  }
+}
+
+///|
+/// A variable is read: the list it owns may be kept elsewhere.
+fn Session::disown(self : Session, name : String) -> Unit {
+  self.owned.retain(o => o.1 != name)
 }
 
 ///|
@@ -859,6 +931,8 @@ fn Session::make_lambda(
   body : Ast,
   env : Map[String, Expr],
 ) -> Expr {
+  // The lambda keeps the values of the variables it uses.
+  self.owned.clear()
   let id = match self.lambda_ids.get(ast) {
     Some(id) => id
     None => {

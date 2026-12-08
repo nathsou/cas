@@ -32,6 +32,11 @@ priv enum Code {
   KSeq(Array[Code])
   // name = value, into a slot.
   KAssign(Int32, String, Code)
+  // xs = appended(xs, x) as a statement (append(xs, x)): the slot of xs,
+  // the slot that holds the list xs owns, x, and whether at the front.
+  KPush(Int32, Int32, Code, Bool)
+  // A variable that is appended to: reading it gives up its ownership.
+  KRead(Int32, Int32)
   KUnpack(Array[Int32], Code)
   KFor(Array[Int32], Iter, Code)
   KWhile(Code, Code)
@@ -42,7 +47,69 @@ priv enum Code {
   // Anything else (lambdas, builtins that take their arguments
   // unevaluated) goes through the interpreter, with the variables in scope
   // (name and slot).
-  KAst(Ast, Array[(String, Int32)])
+  KAst(Ast, Array[(String, Int32)], Array[Int32])
+}
+
+///|
+/// What compiling a body keeps track of. `val` is the next free slot.
+///
+/// append(xs, x) mutates the list in xs when that list is owned: made by
+/// an earlier append to xs, and not read since (a read may keep it, as in
+/// ys = xs). Each variable appended to has an ownership slot, which holds
+/// the list it owns.
+priv struct Ctx {
+  mut val : Int32
+  // The names appended to somewhere in the body.
+  appended : Array[String]
+  // Slot of such a variable -> its ownership slot.
+  owner : Map[Int32, Int32]
+  // Whether the value of the code being compiled is unused (a statement).
+  mut discard : Bool
+}
+
+///|
+/// The names that `xs = appended(xs, x)` assigns, anywhere in `a`.
+fn self_appends(a : Ast, out : Array[String]) -> Unit {
+  let go = x => self_appends(x, out)
+  match a {
+    AAssign(n, ACall("appended" | "prepended", [AIdent(m), x])) if n == m => {
+      if !out.contains(n) {
+        out.push(n)
+      }
+      go(x)
+    }
+    AAssign(_, x) | AUnpack(_, x) | ANeg(x) | APostfix(_, x) | AReturn(x) =>
+      go(x)
+    ALambda(_, x) => go(x)
+    ABlock(xs, _) | ACall(_, xs) | AList(xs) => xs.each(go)
+    ABin(_, x, y) | AIndex(x, y) | AWhile(x, y) => {
+      go(x)
+      go(y)
+    }
+    AFor(_, x, y) => {
+      go(x)
+      go(y)
+    }
+    AComp(x, clauses, _) => {
+      go(x)
+      for c in clauses {
+        match c {
+          CFor(_, it) => go(it)
+          CIf(c) => go(c)
+        }
+      }
+    }
+    ANum(_) | AStr(_) | AIdent(_) | ABreak | AContinue => ()
+  }
+}
+
+///|
+/// Records that `name` has slot `i`: a variable appended to gets its
+/// ownership slot.
+fn Ctx::bind(self : Ctx, name : String, i : Int32) -> Unit {
+  if self.appended.contains(name) && !self.owner.contains(i) {
+    self.owner[i] = new_slot(self)
+  }
 }
 
 ///|
@@ -85,8 +152,18 @@ fn compile_fn(
   body : Ast,
 ) -> CompiledFn {
   let slots = params + extra
-  let next = Ref(slots.length())
+  let appended : Array[String] = []
+  self_appends(body, appended)
+  let next : Ctx = {
+    val: slots.length(),
+    appended,
+    owner: Map([]),
+    discard: false,
+  }
   let scope = slots.mapi((i, n) => (n, i))
+  for item in scope {
+    next.bind(item.0, item.1)
+  }
   // A body that assigns variables (in the body of an if, for or while) is
   // a block: its variables get slots.
   let body = if assigned_names([body]).is_empty() {
@@ -132,18 +209,63 @@ fn is_calculus_name(name : String) -> Bool {
 }
 
 ///|
+/// Compiles `ast` as a statement, whose value is unused when `discard`.
+fn compile_stmt(
+  ast : Ast,
+  slots : Array[(String, Int32)],
+  next : Ctx,
+  discard : Bool,
+) -> Code {
+  next.discard = discard
+  compile_code(ast, slots, next)
+}
+
+///|
+/// Compiles statements: all but the last are unused; the last is used as
+/// the code around them is.
+fn compile_stmts(
+  stmts : Array[Ast],
+  slots : Array[(String, Int32)],
+  next : Ctx,
+  discard : Bool,
+) -> Array[Code] {
+  stmts.mapi((k, st) => {
+    compile_stmt(st, slots, next, discard || k + 1 < stmts.length())
+  })
+}
+
+///|
+/// The variables in scope that the interpreter is given: those that own a
+/// list give up their ownership.
+fn kast(ast : Ast, slots : Array[(String, Int32)], next : Ctx) -> Code {
+  let owned : Array[Int32] = []
+  for item in slots {
+    if next.owner.get(item.1) is Some(o) {
+      owned.push(o)
+    }
+  }
+  KAst(ast, slots.copy(), owned)
+}
+
+///|
 fn compile_code(
   ast : Ast,
   slots : Array[(String, Int32)],
-  next : Ref[Int32],
+  next : Ctx,
 ) -> Code {
+  let discard = next.discard
+  next.discard = false
   let go = a => compile_code(a, slots, next)
   match ast {
-    ANum(s) => KConst(num_literal(s)) catch { _ => KAst(ast, slots.copy()) }
+    ANum(s) => KConst(num_literal(s)) catch { _ => kast(ast, slots, next) }
     AStr(s) => KConst(Str(s))
     AIdent(name) =>
       match slot_of(slots, name) {
-        Some(i) => KSlot(i)
+        Some(i) =>
+          match next.owner.get(i) {
+            Some(o) => KRead(i, o)
+            None => KSlot(i)
+          }
         None =>
           match constant(name) {
             // Constants cannot be assigned to, so they are fixed.
@@ -156,9 +278,14 @@ fn compile_code(
     AList(xs) => KList(xs.map(go))
     AIndex(a, i) => KIndex(go(a), go(i))
     APostfix(op, a) => KPostfix(op, go(a))
-    ACall("if", [c, a]) => KIf(go(c), go(a), None)
-    ACall("if", [c, a, b]) => KIf(go(c), go(a), Some(go(b)))
-    ACall("if", _) => KAst(ast, slots.copy())
+    ACall("if", [c, a]) =>
+      KIf(go(c), compile_stmt(a, slots, next, discard), None)
+    ACall("if", [c, a, b]) => {
+      let cc = go(c)
+      let ca = compile_stmt(a, slots, next, discard)
+      KIf(cc, ca, Some(compile_stmt(b, slots, next, discard)))
+    }
+    ACall("if", _) => kast(ast, slots, next)
     ACall(name, args) =>
       match slot_of(slots, name) {
         Some(i) => KCallSlot(i, name, args.map(go))
@@ -168,12 +295,12 @@ fn compile_code(
             is_calculus_name(name) &&
             args[1] is AIdent(v) &&
             slot_of(slots, v) is Some(_)) {
-            KAst(ast, slots.copy())
+            kast(ast, slots, next)
           } else {
             KCall(name, args.map(go))
           }
       }
-    ALambda(_, _) => KAst(ast, slots.copy())
+    ALambda(_, _) => kast(ast, slots, next)
     ABlock(stmts, true) => {
       // Each variable the block assigns gets a slot, set on entry to the
       // value the name has around the block.
@@ -183,10 +310,15 @@ fn compile_code(
         let i = new_slot(next)
         inits.push((i, compile_code(AIdent(name), slots, next)))
         scope.push((name, i))
+        next.bind(name, i)
       }
-      KBlock(inits, stmts.map(st => compile_code(st, scope, next)))
+      KBlock(inits, compile_stmts(stmts, scope, next, discard))
     }
-    ABlock(stmts, false) => KSeq(stmts.map(go))
+    ABlock(stmts, false) => KSeq(compile_stmts(stmts, slots, next, discard))
+    AAssign(name, ACall("appended" | "prepended" as op, [AIdent(m), x])) if discard &&
+      m == name &&
+      slot_of(slots, name) is Some(i) &&
+      next.owner.get(i) is Some(o) => KPush(i, o, go(x), op == "prepended")
     AAssign(name, rhs) => {
       let code = go(rhs)
       KAssign(slot_for(slots, name, next), name, code)
@@ -198,9 +330,12 @@ fn compile_code(
     AFor(vars, iter, body) => {
       let it = compile_iter(iter, slots, next)
       let vs = vars.map(v => slot_for(slots, v, next))
-      KFor(vs, it, go(body))
+      KFor(vs, it, compile_stmt(body, slots, next, true))
     }
-    AWhile(c, body) => KWhile(go(c), go(body))
+    AWhile(c, body) => {
+      let cc = go(c)
+      KWhile(cc, compile_stmt(body, slots, next, true))
+    }
     AComp(body, clauses, set) => {
       // The variables of a comprehension are its own.
       let scope = slots.copy()
@@ -213,6 +348,7 @@ fn compile_code(
             for v in vars {
               let i = new_slot(next)
               scope.push((v, i))
+              next.bind(v, i)
               vs.push(i)
             }
             out.push(KCFor(vs, it))
@@ -229,7 +365,7 @@ fn compile_code(
 }
 
 ///|
-fn new_slot(next : Ref[Int32]) -> Int32 {
+fn new_slot(next : Ctx) -> Int32 {
   let i = next.val
   next.val += 1
   i
@@ -240,13 +376,14 @@ fn new_slot(next : Ref[Int32]) -> Int32 {
 fn slot_for(
   scope : Array[(String, Int32)],
   name : String,
-  next : Ref[Int32],
+  next : Ctx,
 ) -> Int32 {
   match slot_of(scope, name) {
     Some(i) => i
     None => {
       let i = new_slot(next)
       scope.push((name, i))
+      next.bind(name, i)
       i
     }
   }
@@ -256,7 +393,7 @@ fn slot_for(
 fn compile_iter(
   iter : Ast,
   scope : Array[(String, Int32)],
-  next : Ref[Int32],
+  next : Ctx,
 ) -> Iter {
   match iter {
     ACall("range", args) if args.length() >= 1 &&
@@ -309,6 +446,9 @@ fn assigned_names(stmts : Array[Ast]) -> Array[String] {
 
 ///|
 fn Session::global(self : Session, name : String) -> Expr {
+  if !self.owned.is_empty() {
+    self.disown(name)
+  }
   match self.vars.get(name) {
     Some(v) => v
     None => Sym(name)
@@ -380,7 +520,7 @@ fn Session::exec_other(
     }
     KSeq(stmts) => {
       let v = self.exec_stmts(stmts, frame, f)
-      if stmts.last() is Some(KAssign(_, _, _) | KUnpack(_, _)) {
+      if stmts.last() is Some(KAssign(_, _, _) | KUnpack(_, _) | KPush(_, _, _, _)) {
         Str("")
       } else {
         v
@@ -434,7 +574,35 @@ fn Session::exec_other(
       self.ret_value = self.exec(c, frame, f)
       raise EvalError(return_signal)
     }
-    KAst(ast, scope) => self.eval(ast, frame_env(frame, scope))
+    KAst(ast, scope, owned) => {
+      for o in owned {
+        frame[o] = @expr.zero
+      }
+      self.eval(ast, frame_env(frame, scope))
+    }
+    KRead(i, o) => {
+      frame[o] = @expr.zero
+      frame[i]
+    }
+    KPush(i, o, c, front) => {
+      let x = self.exec(c, frame, f)
+      let name = if front { "prepended" } else { "appended" }
+      match frame[i] {
+        List(xs) as cur if physical_equal(cur, frame[o]) &&
+          !self.funcs.contains(name) =>
+          if front {
+            xs.insert(0, x)
+          } else {
+            xs.push(x)
+          }
+        cur => {
+          let v = self.apply(Sym(name), [cur, x])
+          frame[i] = v
+          frame[o] = v
+        }
+      }
+      Str("")
+    }
     _ => self.exec(code, frame, f)
   }
 }
@@ -689,7 +857,7 @@ fn Session::exec_tail(
         if stmts.is_empty() {
           return Done(Str(""))
         }
-        if stmts.last() is Some(KAssign(_, _, _) | KUnpack(_, _)) {
+        if stmts.last() is Some(KAssign(_, _, _) | KUnpack(_, _) | KPush(_, _, _, _)) {
           return Done(self.exec(code, frame, f))
         }
         for i in 0..<(stmts.length() - 1) {
