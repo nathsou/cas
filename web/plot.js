@@ -2,7 +2,7 @@
 // reset (double-click) and a hover readout. Resampling over a new range is
 // delegated to `resample(x0, x1)`, which resolves to fresh plot data.
 
-const PALETTE = ['#2a6fdb', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700'];
+const PALETTE = ['#2f5bea', '#d9480f', '#2b8a3e', '#9c36b5', '#c2255c', '#0b7285', '#e67700'];
 
 function niceStep(span, target) {
   const raw = span / target;

@@ -1,13 +1,19 @@
-// The notebook: cells, editor, execution queue, reactive updates, persistence.
-// No dependencies: math is rendered with native MathML, the kernel runs in a
-// Web Worker so long computations never freeze the page and can be stopped.
+// The notebook app: a library of notebooks open in tabs, each with its own
+// kernel; cells, editor, execution queue, reactive updates; docked panes
+// (notebooks, outline, workspace, reference), the command palette and the
+// library view. No dependencies: math is rendered with native MathML, and each
+// kernel runs in a Web Worker so long computations never freeze the page and
+// can be stopped.
 
 import { loadKernel } from './load-kernel.js';
 import { Plot, ComplexPlot } from './plot.js';
 import { LANGUAGE } from './docs.js';
+import { Library, timeAgo } from './store.js';
+import { createPanes, popMenu, PRESETS } from './panes.js';
+import { createPalette } from './palette.js';
 
-// The kernel runs in a worker; the page loads it too, for documentation,
-// previews and dependency analysis. ?kernel=js or ?kernel=wasm picks a build.
+// The page loads the kernel too, for documentation, previews and dependency
+// analysis. ?kernel=js or ?kernel=wasm picks a build.
 const KERNEL_PREF = new URLSearchParams(location.search).get('kernel');
 const { K } = await loadKernel(KERNEL_PREF);
 
@@ -17,15 +23,32 @@ const h = (tag, attrs = {}, ...kids) => {
   for (const [k, v] of Object.entries(attrs)) {
     if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
     else if (k === 'class') el.className = v;
+    else if (k === 'html') el.innerHTML = v;
     else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
   }
-  for (const kid of kids.flat()) if (kid != null) el.append(kid);
+  for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid);
   return el;
 };
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const icon = (inner, size = 14, fill = false) => h('span', { class: 'ico', 'aria-hidden': 'true', html: `<svg width="${size}" height="${size}" viewBox="0 0 24 24" ${fill ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"'}>${inner}</svg>` });
+const ICON = {
+  play: () => icon('<path d="M6 4l14 8-14 8z"/>', 11, true),
+  up: () => icon('<path d="m6 15 6-6 6 6"/>'),
+  down: () => icon('<path d="m6 9 6 6 6-6"/>'),
+  trash: () => icon('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>'),
+  swap: () => icon('<path d="M7 7h11l-3-3M17 17H6l3 3"/>'),
+  check: () => icon('<path d="m5 12 5 5 9-10"/>', 13),
+  plus: () => icon('<path d="M12 5v14M5 12h14"/>'),
+  close: () => icon('<path d="M6 6l12 12M18 6 6 18"/>', 12),
+  more: () => icon('<circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/>', 15, true),
+};
+const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
+const modHeld = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // ---------------------------------------------------------------------------
-// Kernel client
+// Kernel client: one worker per open notebook.
 
 class Kernel {
   constructor(onStatus) {
@@ -39,9 +62,10 @@ class Kernel {
     if (KERNEL_PREF) url.searchParams.set('kernel', KERNEL_PREF);
     this.worker = new Worker(url, { type: 'module' });
     this.ready = new Promise((resolve) => { this.markReady = resolve; });
+    this.loaded = false;
     this.worker.onmessage = (ev) => {
       const { id, res, ready, backend } = ev.data;
-      if (ready) { this.backend = backend; this.markReady(); this.status(); return; }
+      if (ready) { this.backend = backend; this.loaded = true; this.markReady(); this.status(); return; }
       const w = this.waiting.get(id);
       if (!w) return;
       this.waiting.delete(id);
@@ -71,31 +95,192 @@ class Kernel {
     for (const w of this.waiting.values()) if (w.op === 'eval') return true;
     return false;
   }
-  status() { this.onStatus(this.busy ? 'busy' : 'idle'); }
+  status() { this.onStatus(!this.loaded ? 'loading' : this.busy ? 'busy' : 'idle'); }
   /** Terminates the worker (and with it any running computation). */
   restart(reason = 'Interrupted.') {
     this.worker.terminate();
     this.fail(reason, { interrupted: true });
     this.start();
   }
+  dispose() {
+    this.worker.terminate();
+    this.fail('Notebook closed.', { interrupted: true });
+  }
 }
 
 // ---------------------------------------------------------------------------
-// State
+// Notebooks
 
-const STORE_KEY = 'cas-notebook-v1';
-const state = {
-  cells: [],
-  counter: 0,
-  queue: [],
-  running: null,
-  nextId: 1,
-};
+const lib = new Library(() => { renderTabs(); refreshPanes(); if (libraryShown) renderLibrary(); });
+const opened = new Map(); // id -> Notebook, for the notebooks open in tabs
+let state = null; // the notebook shown
+let libraryShown = false;
+let nextCellId = 1;
 
-let kernel;
+class Notebook {
+  constructor(id) {
+    Object.assign(this, { id, cells: [], counter: 0, queue: [], running: null, kernel: null, kstate: 'loading', focused: null, selected: null, scroll: 0 });
+    this.load(lib.doc(id));
+  }
+  get title() { return lib.meta(this.id)?.title ?? 'Untitled'; }
+  load(doc) {
+    this.cells = (doc.cells || []).map((c) => {
+      const cell = newCell(c.type === 'text' ? 'text' : 'code', String(c.src ?? ''));
+      cell.editing = cell.type === 'code' || !cell.src.trim();
+      cell.nb = this;
+      return cell;
+    });
+    if (this.cells.length === 0) this.cells.push(Object.assign(newCell(), { nb: this }));
+    this.counter = 0;
+  }
+  serialize() { return { version: 1, title: this.title, cells: this.cells.map((c) => ({ type: c.type, src: c.src })) }; }
+}
 
 function newCell(type = 'code', src = '') {
-  return { id: state.nextId++, type, src, outputs: [], error: null, count: null, ms: null, status: 'idle', editing: type === 'code' || src === '' };
+  return { id: nextCellId++, type, src, outputs_: [], error: null, count: null, ms: null, status: 'idle', editing: type === 'code' || src === '' };
+}
+
+function kernelOf(nb) {
+  if (!nb.kernel) nb.kernel = new Kernel((s) => onKernelStatus(nb, s));
+  return nb.kernel;
+}
+
+function onKernelStatus(nb, s) {
+  nb.kstate = s;
+  if (nb === state) updatePill();
+  renderTabs();
+}
+
+function updatePill() {
+  const pill = $('#status');
+  const s = state ? state.kstate : 'idle';
+  const backend = state?.kernel?.backend ?? '';
+  pill.dataset.state = s;
+  pill.dataset.backend = backend;
+  pill.textContent = { loading: 'Loading kernel', busy: 'Running', idle: `Ready · ${backend === 'WebAssembly' ? 'WASM' : 'JS'}`, error: 'Error' }[s];
+  pill.title = backend ? `Kernel: ${backend}` : '';
+  const busy = s === 'busy';
+  $('#stop').disabled = !busy;
+  $('#stop').hidden = !busy;
+  $('#run-all').hidden = busy;
+}
+
+/** Opens a notebook of the library in a tab (if needed) and shows it. */
+function openNotebook(id, { show = true } = {}) {
+  if (!lib.meta(id)) return null;
+  if (!opened.has(id)) opened.set(id, new Notebook(id));
+  if (show) activate(id);
+  else persistTabs();
+  return opened.get(id);
+}
+
+function persistTabs() { lib.setOpen([...opened.keys()], state?.id ?? null); }
+
+function activate(id) {
+  const nb = opened.get(id);
+  if (!nb) return;
+  if (state && state !== nb) { state.scroll = scrollY; flushSave(state); }
+  closeCompletion(); hideSignature(); hideHover();
+  state = nb;
+  kernelOf(nb);
+  hideLibrary(false);
+  layout();
+  scrollTo(0, nb.scroll);
+  updateTitle();
+  updatePill();
+  renderTabs();
+  persistTabs();
+  refreshPanes();
+  // Plots drawn while the notebook was hidden may be in the other theme.
+  requestAnimationFrame(redrawPlots);
+}
+
+function newNotebook(title = lib.freshTitle(), doc = { cells: [{ type: 'code', src: '' }] }, extra) {
+  const id = lib.create(title, doc, extra);
+  openNotebook(id);
+  if (doc.cells.length === 1 && !doc.cells[0].src) focusCell(state.cells[0]);
+  return id;
+}
+
+function closeTab(id) {
+  const nb = opened.get(id);
+  if (!nb) return;
+  if (nb === state) flushSave(nb);
+  nb.kernel?.dispose();
+  const order = [...opened.keys()];
+  const i = order.indexOf(id);
+  opened.delete(id);
+  if (nb === state) {
+    state = null;
+    const next = order[i + 1] ?? order[i - 1];
+    if (next) activate(next);
+    else { showLibrary(); updatePill(); }
+  }
+  persistTabs();
+  renderTabs();
+  refreshPanes();
+}
+
+function duplicateNotebook(id) {
+  const src = opened.get(id)?.serialize() ?? lib.doc(id);
+  newNotebook(lib.freshTitle(`${lib.meta(id).title} copy`), src);
+  toast('Notebook duplicated');
+}
+
+function deleteNotebook(id) {
+  const title = lib.meta(id)?.title;
+  if (opened.has(id)) closeTab(id);
+  const removed = lib.remove(id);
+  refreshPanes();
+  if (libraryShown) renderLibrary();
+  toast(`Deleted “${title}”`, 'Undo', () => { lib.restore(removed); refreshPanes(); if (libraryShown) renderLibrary(); });
+}
+
+function renameNotebook(id, title) {
+  lib.rename(id, title.trim() || 'Untitled');
+  if (state?.id === id) updateTitle();
+  renderTabs();
+  refreshPanes();
+}
+
+// ---------------------------------------------------------------------------
+// Tabs, title and save state
+
+function renderTabs() {
+  const list = $('#tab-list');
+  list.replaceChildren(...[...opened.values()].map((nb) => {
+    const active = nb === state && !libraryShown;
+    const tab = h('button', {
+      role: 'tab', class: 'tab-btn', 'aria-selected': String(active), title: nb.title,
+      onclick: () => activate(nb.id),
+      ondblclick: () => { activate(nb.id); const t = $('#nb-title'); t.focus(); t.select(); },
+      onauxclick: (e) => { if (e.button === 1) closeTab(nb.id); },
+    }, h('span', { class: 'tab-name' }, nb.title), nb.kstate === 'busy' ? h('span', { class: 'tab-busy', title: 'Running' }) : null);
+    const close = h('button', { class: 'tab-close icon', 'aria-label': `Close ${nb.title}`, title: 'Close', onclick: () => closeTab(nb.id) }, ICON.close());
+    return h('div', { class: `tab${active ? ' active' : ''}` }, tab, close);
+  }));
+}
+
+function updateTitle() {
+  const t = $('#nb-title');
+  t.readOnly = !state || libraryShown;
+  t.value = libraryShown ? 'All notebooks' : state ? state.title : '';
+  t.size = Math.max(8, Math.min(40, t.value.length + 1));
+}
+
+let saveTimer = null;
+const saveChip = (text, cls = '') => { const c = $('#save-state'); c.textContent = text; c.className = `chip ${cls}`; };
+function save(nb = state) {
+  if (!nb) return;
+  clearTimeout(saveTimer);
+  saveChip('Saving…');
+  saveTimer = setTimeout(() => flushSave(nb), 300);
+}
+function flushSave(nb) {
+  clearTimeout(saveTimer);
+  const ok = lib.save(nb.id, nb.serialize());
+  if (nb === state) saveChip(ok ? 'Saved locally' : 'Not saved: browser storage is full', ok ? '' : 'warn');
+  scheduleSidePanes();
 }
 
 // ---------------------------------------------------------------------------
@@ -113,9 +298,11 @@ const baseTypes = (t) => (!t ? [] : TYPE_DOCS.has(t) ? [t] : t.split(' | '));
 const CONSTANTS = new Set(FN_DOCS.filter((d) => d.group === 'Constants').flatMap((d) => [d.name, ...d.aliases]));
 const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+\.?\d*(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|==|!=|<=|>=|\*\*|[-+*/^=<>!'(),;[\]])/g;
 
-function highlight(src, caret = -1) {
+/** Highlighted HTML of `src`, with a caret marker and an error mark if given. */
+function highlight(src, caret = -1, err = -1) {
   let out = '', last = 0;
   const emit = (text, cls) => {
+    if (err >= last && err < last + text.length) cls = `${cls} tk-error`.trim();
     // Insert the caret marker inside plain text if it falls here.
     if (caret >= last && caret < last + text.length) {
       const k = caret - last;
@@ -137,9 +324,11 @@ function highlight(src, caret = -1) {
     emit(m[0], cls);
   }
   if (last < src.length) emit(src.slice(last), '');
+  if (err >= src.length) out += '<span class="tk-error tk-error-end"> </span>';
   if (caret >= src.length) out += '<span class="caret-mark"></span>';
   return out + '\n';
 }
+const paint = (cell, caret = -1) => { cell.hl.innerHTML = highlight(cell.ta.value, caret, cell.errPos ?? -1); };
 
 // ---------------------------------------------------------------------------
 // Minimal Markdown for text cells, with $math$ rendered through the kernel
@@ -190,26 +379,35 @@ function markdown(src) {
 // ---------------------------------------------------------------------------
 // Rendering
 
-const nb = () => $('#notebook');
-
 function adder(after) {
+  const add = (type, src, label, title, select) => h('button', { title, onclick: () => {
+    const c = insertCell(after, type, src);
+    if (select) c.ta.setSelectionRange(...select);
+  } }, label);
   return h('div', { class: 'adder' },
-    h('button', { title: 'Add a code cell', onclick: () => insertCell(after, 'code') }, '+ Code'),
-    h('button', { title: 'Add a text cell', onclick: () => insertCell(after, 'text') }, '+ Text'));
+    h('span', { class: 'adder-line' }),
+    add('code', '', '+ Math', 'Add a math cell'),
+    add('text', '', '+ Text', 'Add a text cell'),
+    add('code', 'plot(sin(x), x, -2pi, 2pi)', '+ Plot', 'Add a plot cell', [5, 11]),
+    h('span', { class: 'adder-line' }));
 }
 
 function layout() {
-  const root = nb();
+  const root = $('#notebook');
+  if (!state) { root.replaceChildren(); return; }
   root.replaceChildren(adder(-1));
   state.cells.forEach((c, i) => {
+    c.nb = state;
     if (!c.el) buildCell(c);
     root.append(c.el, adder(i));
   });
   save();
+  scheduleSidePanes();
 }
 
 function buildCell(cell) {
-  const ta = h('textarea', { spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', rows: 1, 'aria-label': cell.type === 'code' ? 'Code cell input' : 'Text cell input' });
+  const code = cell.type === 'code';
+  const ta = h('textarea', { spellcheck: code ? 'false' : 'true', autocapitalize: 'off', autocomplete: 'off', rows: 1, 'aria-label': code ? 'Math cell input' : 'Text cell input' });
   ta.value = cell.src;
   const hl = h('pre', { class: 'hl', 'aria-hidden': 'true' });
   const editor = h('div', { class: 'editor' }, hl, ta);
@@ -217,23 +415,27 @@ function buildCell(cell) {
   const outputs = h('div', { class: 'outputs', 'aria-live': 'polite' });
   const rendered = h('div', { class: 'rendered', ondblclick: () => editText(cell) });
   const count = h('span', { class: 'count' });
-  const runBtn = h('button', { class: 'run', title: 'Run (Shift+Enter)', 'aria-label': 'Run cell', onclick: () => runFrom(cell) }, '▶');
+  const foot = h('div', { class: 'cell-foot' });
+  const tool = (label, ico, fn) => h('button', { class: 'icon', title: label, 'aria-label': label, onclick: fn }, ico);
   const tools = h('div', { class: 'tools' },
-    h('button', { title: 'Move up', 'aria-label': 'Move cell up', onclick: () => moveCell(cell, -1) }, '↑'),
-    h('button', { title: 'Move down', 'aria-label': 'Move cell down', onclick: () => moveCell(cell, 1) }, '↓'),
-    h('button', { title: 'Switch between code and text', onclick: () => toggleType(cell) }, cell.type === 'code' ? 'T' : 'ƒ'),
-    h('button', { title: 'Delete cell', 'aria-label': 'Delete cell', onclick: () => deleteCell(cell) }, '✕'));
-  cell.el = h('section', { class: `cell ${cell.type}` },
-    h('div', { class: 'gutter' }, runBtn, count),
-    h('div', { class: 'body' }, editor, preview, rendered, outputs),
-    tools);
-  Object.assign(cell, { ta, hl, preview, outputs, rendered, countEl: count });
+    code ? tool('Run (Shift+Enter)', ICON.play(), () => runFrom(cell)) : null,
+    tool('Move up', ICON.up(), () => moveCell(cell, -1)),
+    tool('Move down', ICON.down(), () => moveCell(cell, 1)),
+    tool(code ? 'Make it a text cell' : 'Make it a math cell', ICON.swap(), () => toggleType(cell)),
+    tool('Delete cell', ICON.trash(), () => deleteCell(cell)));
+  cell.el = h('section', { class: `cell ${cell.type}`, tabindex: '-1' },
+    tools,
+    h('div', { class: 'cell-in' }, count, editor),
+    preview, rendered, outputs, foot);
+  Object.assign(cell, { ta, hl, preview, outputs, rendered, countEl: count, foot });
 
   const sync = () => {
     cell.src = ta.value;
-    hl.innerHTML = highlight(ta.value);
+    cell.errPos = null;
+    paint(cell);
     schedulePreview(cell);
-    save();
+    save(cell.nb);
+    scheduleSidePanes();
   };
   ta.addEventListener('input', (e) => {
     sync();
@@ -246,16 +448,23 @@ function buildCell(cell) {
   });
   for (const ev of ['click', 'keyup']) ta.addEventListener(ev, (e) => { if (!(e.key && /^(Arrow(Up|Down)|Enter|Tab|Escape)$/.test(e.key) && completion)) updateSignature(cell); });
   ta.addEventListener('keydown', (e) => onKey(e, cell));
-  ta.addEventListener('focus', () => { state.focused = cell; cell.el.classList.add('focused'); });
+  ta.addEventListener('focus', () => {
+    cell.nb.focused = cell;
+    select(null);
+    cell.el.classList.add('focused');
+    showMathKeys(cell);
+  });
   ta.addEventListener('blur', () => {
     cell.el.classList.remove('focused');
+    cell.caret = [ta.selectionStart, ta.selectionEnd];
     // Late enough for a click on a suggestion to land; only this cell's list.
     setTimeout(() => { if (completion?.cell === cell && document.activeElement !== ta) closeCompletion(); }, 150);
     hideSignature();
-    if (cell.type === 'text' && cell.src.trim()) { cell.editing = false; renderCell(cell); }
+    hideMathKeys();
+    if (cell.type === 'text' && cell.src.trim()) { cell.editing = false; renderCell(cell); scheduleSidePanes(); }
   });
   attachEditorNavigation(cell);
-  hl.innerHTML = highlight(cell.src);
+  paint(cell);
   renderCell(cell);
 }
 
@@ -263,64 +472,136 @@ function renderCell(cell) {
   const el = cell.el;
   el.classList.toggle('editing', cell.type === 'code' || cell.editing);
   el.classList.toggle('error', !!cell.error);
+  el.classList.toggle('stale', !!cell.stale);
   el.dataset.status = cell.status;
   if (cell.type === 'text') {
     if (!cell.editing) cell.rendered.innerHTML = markdown(cell.src);
     return;
   }
-  cell.countEl.textContent = cell.status === 'running' ? '[*]' : cell.status === 'queued' ? '[ ]' : cell.count != null ? `[${cell.count}]` : '';
-  cell.countEl.title = cell.ms != null ? `${cell.ms < 1 ? '<1' : Math.round(cell.ms)} ms` : '';
+  cell.countEl.textContent = cell.status === 'running' ? '*' : cell.status === 'queued' ? '·' : cell.count != null ? String(cell.count) : '';
+  cell.countEl.title = cell.count != null ? `Run #${cell.count}` : '';
   renderOutputs(cell);
+  renderFoot(cell);
+}
+
+const fmtMs = (ms) => (ms < 1 ? '<1 ms' : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(ms < 10000 ? 1 : 0)} s`);
+
+function renderFoot(cell) {
+  const foot = cell.foot;
+  foot.replaceChildren();
+  foot.className = 'cell-foot';
+  const small = (label, fn, cls = '') => h('button', { class: `mini ${cls}`, onclick: fn }, label);
+  if (cell.status === 'queued') {
+    foot.append(h('span', { class: 'muted' }, 'Waiting for the cells before it'));
+  } else if (cell.status === 'running') {
+    foot.classList.add('running');
+    cell.timerEl = h('span', {}, 'Computing');
+    foot.append(h('span', { class: 'dot busy' }), cell.timerEl, small('Stop', () => stop(cell.nb), 'danger push'));
+    tick();
+  } else if (cell.stale) {
+    foot.classList.add('stale');
+    foot.append(h('span', {}, cell.stale === true ? 'Edited since it last ran' : `Out of date: ${cell.stale}`),
+      small(`Run ${IS_MAC ? '⇧↵' : 'Shift+Enter'}`, () => runFrom(cell), 'push'));
+  } else if (cell.count != null) {
+    const e = cell.error;
+    if (e?.interrupted) {
+      foot.append(h('span', {}, cell.ms != null ? `Stopped after ${fmtMs(cell.ms)}` : 'Stopped'));
+      if (cell.restored) foot.append(h('span', { class: 'ok' }, ICON.check(), cell.restored));
+    } else if (e) {
+      foot.append(h('span', { class: 'bad' }, e.syntax ? 'Syntax error' : 'Error'), cell.ms != null ? h('span', { class: 'muted' }, fmtMs(cell.ms)) : null);
+    } else {
+      foot.append(h('span', { class: 'ok' }, ICON.check(), fmtMs(cell.ms ?? 0)));
+      if (cell.reason) foot.append(h('span', { class: 'reason' }, 'Re-ran because ', h('code', {}, cell.reason), ' changed'));
+      if (!cell.outputs_.length && /;\s*(#[^\n]*)?$/.test(cell.src.trim())) foot.append(h('span', { class: 'muted' }, 'Output hidden by the trailing ;'));
+    }
+  }
+  foot.hidden = !foot.childNodes.length;
+}
+
+// One timer updates the "Computing · 2.4 s" line of the running cells.
+let ticker = null;
+function tick() {
+  if (ticker) return;
+  ticker = setInterval(() => {
+    let any = false;
+    for (const nb of opened.values()) {
+      const c = nb.running;
+      if (c?.timerEl) { any = true; c.timerEl.textContent = `Computing · ${fmtMs(performance.now() - c.t0)}`; }
+    }
+    if (!any) { clearInterval(ticker); ticker = null; }
+  }, 100);
 }
 
 function renderOutputs(cell) {
   const box = cell.outputs;
+  for (const p of cell.plots ?? []) { p.ro?.disconnect(); plots.delete(p); }
+  cell.plots = [];
   box.replaceChildren();
-  for (const o of cell.outputs_ || []) box.append(renderOutput(o));
-  if (cell.error) {
+  for (const o of cell.outputs_ || []) box.append(renderOutput(o, cell));
+  if (cell.error && !cell.error.interrupted) {
     const e = cell.error;
     const where = e.line != null ? (e.col != null ? `line ${e.line}, column ${e.col}: ` : `line ${e.line}: `) : '';
-    const msg = h('div', { class: 'out-error' }, h('strong', {}, e.syntax ? 'Syntax error' : e.interrupted ? 'Stopped' : 'Error'), ' ', where + e.message);
+    const msg = h('div', { class: 'out-error' }, h('strong', {}, e.syntax ? 'Syntax error' : 'Error'), ' ', where + e.message);
     if (e.syntax && e.line != null) {
       const line = cell.src.split('\n')[e.line - 1] ?? '';
       msg.append(h('pre', {}, line + '\n' + ' '.repeat(Math.max(0, (e.col ?? 1) - 1)) + '^'));
     }
     box.append(msg);
+  } else if (cell.error?.interrupted) {
+    box.append(h('div', { class: 'out-error stopped' }, h('strong', {}, 'Stopped'), ' ', cell.error.message));
   }
 }
 
 const plots = new Set();
 function redrawPlots() {
-  for (const p of plots) {
-    if (p.root.isConnected) p.draw();
-    else { p.ro.disconnect(); plots.delete(p); }
-  }
+  for (const p of plots) if (p.root.isConnected) p.draw();
 }
 
-function renderOutput(o) {
+function plotOutput(o, cell, Kind, data, resample) {
+  const div = h('div', { class: 'out out-plot' });
+  queueMicrotask(() => {
+    const p = new Kind(div, data, resample);
+    plots.add(p);
+    cell.plots.push(p);
+    const save = () => p.canvas.toBlob((b) => {
+      const a = h('a', { href: URL.createObjectURL(b), download: 'plot.png' });
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    p.root.append(h('div', { class: 'plot-actions' },
+      h('button', { class: 'mini', onclick: () => p.canvas.dispatchEvent(new MouseEvent('dblclick')) }, 'Reset view'),
+      h('button', { class: 'mini', onclick: save }, 'PNG')));
+  });
+  return div;
+}
+
+function renderOutput(o, cell) {
   if (o.kind === 'plot') {
-    const div = h('div', { class: 'out out-plot' });
-    queueMicrotask(() => plots.add(new Plot(div, o.plot, (x0, x1) =>
-      kernel.call('plot', { fns: o.plot.series.map((s) => s.label), v: o.plot.var, x0, x1 }))));
-    return div;
+    return plotOutput(o, cell, Plot, o.plot, (x0, x1) =>
+      kernelOf(cell.nb).call('plot', { fns: o.plot.series.map((s) => s.label), v: o.plot.var, x0, x1 }));
   }
   if (o.kind === 'cplot') {
-    const div = h('div', { class: 'out out-plot' });
-    queueMicrotask(() => plots.add(new ComplexPlot(div, o.cplot, (v, w, hh) =>
-      kernel.call('cplot', { fn: o.cplot.fn, v: o.cplot.var, ...v, w, h: hh }))));
-    return div;
+    return plotOutput(o, cell, ComplexPlot, o.cplot, (v, w, hh) =>
+      kernelOf(cell.nb).call('cplot', { fn: o.cplot.fn, v: o.cplot.var, ...v, w, h: hh }));
   }
   if (o.kind === 'string') return h('pre', { class: 'out out-string' }, o.text);
-  const math = h('div', { class: 'math' });
-  math.innerHTML = o.mathml;
+  const math = h('div', { class: 'math', html: o.mathml });
   const text = h('pre', { class: 'as-text' }, o.text);
-  const copy = (what, val) => h('button', {
-    title: `Copy as ${what}`,
-    onclick: (ev) => { ev.stopPropagation(); navigator.clipboard?.writeText(val).then(() => toast(`Copied ${what}`)); },
-  }, what);
+  const act = (label, title, fn) => h('button', { class: 'mini', title, onclick: (ev) => { ev.stopPropagation(); fn(); } }, label);
+  const copy = (what, val) => act(what === 'text' ? 'Copy text' : 'Copy LaTeX', `Copy as ${what}`,
+    () => navigator.clipboard?.writeText(val).then(() => toast(`Copied as ${what}`)));
   const out = h('div', { class: `out out-${o.kind}`, title: 'Click to toggle plain text', onclick: () => out.classList.toggle('show-text') },
-    math, text, h('div', { class: 'out-actions' }, copy('text', o.text), copy('LaTeX', o.latex)));
+    math, text, h('div', { class: 'out-actions' },
+      copy('text', o.text), copy('LaTeX', o.latex),
+      o.kind === 'value' ? act('N(…)', 'Numeric value in a new cell', () => runBelow(cell, `N(${o.text})`)) : null));
   return out;
+}
+
+/** Inserts a math cell after `cell` with `src` and runs it. */
+function runBelow(cell, src) {
+  const c = insertCell(indexOf(cell), 'code', src, false);
+  runFrom(c);
+  focusCell(c, true);
 }
 
 // Live preview of what is being typed, rendered as math.
@@ -339,12 +620,13 @@ function schedulePreview(cell) {
 }
 
 // ---------------------------------------------------------------------------
-// Cell operations
+// Cell operations (on the notebook shown)
 
-function indexOf(cell) { return state.cells.indexOf(cell); }
+function indexOf(cell) { return cell.nb.cells.indexOf(cell); }
 
 function insertCell(afterIndex, type = 'code', src = '', focus = true) {
   const c = newCell(type, src);
+  c.nb = state;
   state.cells.splice(afterIndex + 1, 0, c);
   layout();
   if (focus) focusCell(c);
@@ -352,27 +634,31 @@ function insertCell(afterIndex, type = 'code', src = '', focus = true) {
 }
 
 function deleteCell(cell) {
+  const nb = cell.nb;
   const i = indexOf(cell);
-  state.cells.splice(i, 1);
-  if (state.cells.length === 0) state.cells.push(newCell());
+  nb.cells.splice(i, 1);
+  if (nb.cells.length === 0) nb.cells.push(Object.assign(newCell(), { nb }));
   layout();
-  focusCell(state.cells[Math.min(i, state.cells.length - 1)]);
-  toast('Cell deleted', 'Undo', () => { state.cells.splice(i, 0, cell); layout(); focusCell(cell); });
+  focusCell(nb.cells[Math.min(i, nb.cells.length - 1)]);
+  toast('Cell deleted', 'Undo', () => { nb.cells.splice(i, 0, cell); if (nb === state) { layout(); focusCell(cell); } else save(nb); });
 }
 
 function moveCell(cell, d) {
+  const cells = cell.nb.cells;
   const i = indexOf(cell), j = i + d;
-  if (j < 0 || j >= state.cells.length) return;
-  [state.cells[i], state.cells[j]] = [state.cells[j], state.cells[i]];
+  if (j < 0 || j >= cells.length) return;
+  [cells[i], cells[j]] = [cells[j], cells[i]];
   layout();
   cell.ta.focus();
+  cell.el.scrollIntoView({ block: 'nearest' });
 }
 
 function toggleType(cell) {
   const i = indexOf(cell);
   const c = newCell(cell.type === 'code' ? 'text' : 'code', cell.src);
   c.editing = true;
-  state.cells[i] = c;
+  c.nb = cell.nb;
+  cell.nb.cells[i] = c;
   layout();
   focusCell(c);
 }
@@ -392,104 +678,168 @@ function focusCell(cell, atEnd = false) {
   cell.el.scrollIntoView({ block: 'nearest' });
 }
 
+function flash(cell) {
+  cell.el.classList.remove('flash');
+  void cell.el.offsetWidth; // restart the animation
+  cell.el.classList.add('flash');
+}
+
 function markStale(cell) {
-  if (cell.type === 'code' && cell.count != null) cell.el.classList.add('stale');
+  if (cell.type === 'code' && cell.count != null && !cell.stale && cell.status !== 'running') { cell.stale = true; renderCell(cell); }
+}
+
+// Cell mode: after Escape the cell stays selected, and single keys act on it.
+function select(cell) {
+  if (state?.selected) state.selected.el?.classList.remove('selected');
+  if (!state) return;
+  state.selected = cell;
+  if (cell) {
+    cell.el.classList.add('selected');
+    cell.el.focus({ preventScroll: true });
+    cell.el.scrollIntoView({ block: 'nearest' });
+  }
+}
+
+function onCellModeKey(e) {
+  const cell = state?.selected;
+  if (!cell || document.activeElement !== cell.el || e.ctrlKey || e.metaKey || e.altKey) return false;
+  const i = indexOf(cell);
+  const cells = state.cells;
+  const key = e.key;
+  if (key === 'Enter' && e.shiftKey) { runFrom(cell); select(cells[i + 1] ?? cell); }
+  else if (key === 'Enter') focusCell(cell, true);
+  else if (key === 'j' || key === 'ArrowDown') select(cells[Math.min(i + 1, cells.length - 1)]);
+  else if (key === 'k' || key === 'ArrowUp') select(cells[Math.max(i - 1, 0)]);
+  else if (key === 'a' || key === 'b') { const c = insertCell(key === 'a' ? i - 1 : i, 'code', '', false); select(c); }
+  else if ((key === 'm' && cell.type === 'text') || (key === 't' && cell.type === 'code')) {
+    toggleType(cell);
+    select(cells[i]);
+  } else if (key === 'Escape') select(null);
+  else return false;
+  e.preventDefault();
+  return true;
 }
 
 // ---------------------------------------------------------------------------
 // Execution
 
-/** Runs cells one after the other through the worker. */
-function enqueue(cells) {
+/** Runs cells one after the other through the notebook's worker. */
+function enqueue(nb, cells) {
   for (const c of cells) {
-    if (c.type !== 'code' || state.queue.includes(c) || state.running === c) continue;
+    if (c.type !== 'code' || nb.queue.includes(c) || nb.running === c) continue;
     c.status = 'queued';
-    renderCell(c);
-    state.queue.push(c);
+    if (c.el) renderCell(c);
+    nb.queue.push(c);
   }
-  pump();
+  pump(nb);
 }
 
-async function pump() {
-  if (state.running) return;
-  const cell = state.queue.shift();
+async function pump(nb) {
+  if (nb.running) return;
+  const cell = nb.queue.shift();
   if (!cell) return;
-  state.running = cell;
+  nb.running = cell;
   cell.status = 'running';
-  cell.el.classList.remove('stale');
-  renderCell(cell);
-  const res = await kernel.call('eval', { src: cell.src });
-  state.running = null;
-  cell.count = ++state.counter;
-  cell.ms = res.ms;
+  cell.stale = false;
+  cell.t0 = performance.now();
+  if (cell.el) renderCell(cell);
+  const res = await kernelOf(nb).call('eval', { src: cell.src });
+  nb.running = null;
+  cell.timerEl = null;
+  cell.count = ++nb.counter;
+  cell.ms = res.ms ?? performance.now() - cell.t0;
   cell.outputs_ = res.outputs || [];
   cell.error = res.error ? { ...res.error, interrupted: !!res.interrupted } : null;
+  if (!res.interrupted) cell.restored = null;
+  cell.errPos = null;
+  if (cell.error?.syntax && cell.error.line != null) {
+    const lines = cell.src.split('\n');
+    cell.errPos = lines.slice(0, cell.error.line - 1).reduce((n, l) => n + l.length + 1, 0) + Math.max(0, (cell.error.col ?? 1) - 1);
+    if (cell.ta) paint(cell);
+  }
   cell.status = res.ok ? 'done' : 'error';
-  renderCell(cell);
+  if (cell.el) renderCell(cell);
   if (res.interrupted) {
-    for (const c of state.queue) { c.status = 'idle'; renderCell(c); }
-    state.queue = [];
+    for (const c of nb.queue) { c.status = 'idle'; c.reason = null; if (c.el) renderCell(c); }
+    nb.queue = [];
     return;
   }
-  pump();
+  if (nb === state) scheduleSidePanes();
+  pump(nb);
 }
 
-/** Runs a cell, then every later cell that (transitively) reads what it defines. */
+/** Runs a cell, then every later cell that (transitively) reads what it
+ *  defines. With reactive updates off, those cells are marked out of date. */
 function runFrom(cell) {
-  if (cell.type === 'text') { cell.editing = false; renderCell(cell); return; }
+  if (cell.type === 'text') { cell.editing = false; renderCell(cell); scheduleSidePanes(); return; }
+  const nb = cell.nb;
+  cell.reason = null;
   const batch = [cell];
-  if ($('#auto-deps').checked) {
-    const changed = new Set(analyze(cell.src).defs);
-    for (const c of state.cells.slice(indexOf(cell) + 1)) {
-      if (c.type !== 'code' || c.count == null || changed.size === 0) continue;
-      const a = analyze(c.src);
-      if (a.uses.some((u) => changed.has(u))) {
-        batch.push(c);
-        a.defs.forEach((d) => changed.add(d));
-      }
-    }
+  const reactive = $('#auto-deps').checked;
+  const changed = new Set(analyze(cell.src).defs);
+  for (const c of nb.cells.slice(indexOf(cell) + 1)) {
+    if (c.type !== 'code' || c.count == null || changed.size === 0) continue;
+    const a = analyze(c.src);
+    const hit = a.uses.filter((u) => changed.has(u));
+    if (!hit.length) continue;
+    if (reactive) { c.reason = hit.join(', '); batch.push(c); }
+    else { c.stale = `${hit.join(', ')} changed`; if (c.el) renderCell(c); }
+    a.defs.forEach((d) => changed.add(d));
   }
-  enqueue(batch);
+  enqueue(nb, batch);
 }
 
 function analyze(src) {
   try { return JSON.parse(K.kernel_analyze(src)); } catch { return { defs: [], uses: [] }; }
 }
 
-async function runAll() {
-  await kernel.call('reset');
-  state.counter = 0;
-  enqueue(state.cells.filter((c) => c.type === 'code' && c.src.trim()));
+async function runAll(nb = state) {
+  if (!nb) return;
+  await kernelOf(nb).call('reset');
+  nb.counter = 0;
+  for (const c of nb.cells) c.reason = null;
+  enqueue(nb, nb.cells.filter((c) => c.type === 'code' && c.src.trim()));
 }
 
 /** Stops the computation by restarting the worker, then restores the state
  *  of the cells that had already run. */
-async function stop() {
-  const cell = state.running;
-  if (!kernel.busy) return;
-  const before = cell ? state.cells.slice(0, indexOf(cell)).filter((c) => c.type === 'code' && c.count != null && !c.error) : [];
-  kernel.restart('Interrupted.');
+async function stop(nb = state) {
+  if (!nb?.kernel?.busy) return;
+  const cell = nb.running;
+  const before = cell ? nb.cells.slice(0, indexOf(cell)).filter((c) => c.type === 'code' && c.count != null && !c.error) : [];
+  if (cell && before.length) {
+    // Shown under the stopped cell once pump() renders it.
+    const names = [...new Set(before.flatMap((c) => analyze(c.src).defs))];
+    const shown = names.length > 4 ? `${names.slice(0, 4).join(', ')}…` : names.join(', ');
+    cell.restored = `Kernel restarted · ${plural(before.length, 'cell')} replayed${names.length ? ` · ${shown} restored` : ''}`;
+  }
+  nb.kernel.restart('Interrupted.');
   if (before.length) {
-    toast(`Kernel restarted — replaying ${before.length} cell${before.length > 1 ? 's' : ''} to restore its state`);
     // Posted together so the worker replays them before anything run later.
-    await Promise.all(before.map((c) => kernel.call('eval', { src: c.src })));
+    await Promise.all(before.map((c) => nb.kernel.call('eval', { src: c.src })));
   } else toast('Kernel restarted');
 }
 
-async function restart() {
-  if (kernel.busy) kernel.restart('Kernel restarted.');
-  else await kernel.call('reset');
-  state.counter = 0;
-  for (const c of state.cells) if (c.type === 'code') { c.count = null; c.status = 'idle'; c.el.classList.add('stale'); renderCell(c); }
+async function restart(nb = state) {
+  if (!nb) return;
+  if (nb.kernel?.busy) nb.kernel.restart('Kernel restarted.');
+  else await kernelOf(nb).call('reset');
+  nb.counter = 0;
+  for (const c of nb.cells) if (c.type === 'code' && c.count != null) { c.count = null; c.status = 'idle'; c.stale = 'the kernel was restarted'; if (c.el) renderCell(c); }
   toast('Kernel restarted: all variables cleared');
+  scheduleSidePanes();
 }
 
-function clearOutputs() {
-  for (const c of state.cells) { c.outputs_ = []; c.error = null; c.count = null; c.status = 'idle'; c.el?.classList.remove('stale'); if (c.el) renderCell(c); }
+function clearOutputs(nb = state) {
+  if (!nb) return;
+  for (const c of nb.cells) {
+    Object.assign(c, { outputs_: [], error: null, count: null, status: 'idle', stale: false, reason: null, errPos: null });
+    if (c.el) { if (c.type === 'code') paint(c); renderCell(c); }
+  }
 }
 
 // ---------------------------------------------------------------------------
-// Keyboard
+// Keyboard in the editor
 
 function lineInfo(ta) {
   const v = ta.value, p = ta.selectionStart;
@@ -507,13 +857,14 @@ function onKey(e, cell) {
     if (e.key === 'Escape') { e.preventDefault(); closeCompletion(); return; }
     if (e.key === 'Enter') closeCompletion();
   }
+  const cells = cell.nb.cells;
   const i = indexOf(cell);
   if (e.key === 'Enter' && (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey)) {
     e.preventDefault();
     runFrom(cell);
     if (e.ctrlKey || e.metaKey) return;
-    if (e.altKey || i === state.cells.length - 1) insertCell(i, 'code');
-    else focusCell(state.cells[i + 1]);
+    if (e.altKey || i === cells.length - 1) insertCell(i, 'code');
+    else focusCell(cells[i + 1]);
     return;
   }
   if (e.key === 'Tab' && !e.shiftKey) {
@@ -544,13 +895,16 @@ function onKey(e, cell) {
   }
   if (e.key === 'Escape') {
     if (signature) { hideSignature(); return; }
-    ta.blur(); return;
+    e.preventDefault();
+    ta.blur();
+    select(cell);
+    return;
   }
   if (e.key === 'ArrowUp' && lineInfo(ta).first && ta.selectionStart === ta.selectionEnd && i > 0) {
-    e.preventDefault(); focusCell(state.cells[i - 1], true); return;
+    e.preventDefault(); focusCell(cells[i - 1], true); return;
   }
-  if (e.key === 'ArrowDown' && lineInfo(ta).last && ta.selectionStart === ta.selectionEnd && i < state.cells.length - 1) {
-    e.preventDefault(); focusCell(state.cells[i + 1]); return;
+  if (e.key === 'ArrowDown' && lineInfo(ta).last && ta.selectionStart === ta.selectionEnd && i < cells.length - 1) {
+    e.preventDefault(); focusCell(cells[i + 1]); return;
   }
   // Auto-close brackets when the next character is not a word character.
   const pairs = { '(': ')', '[': ']' };
@@ -578,27 +932,27 @@ function insertText(ta, text, caretOffset = text.length) {
 
 let completion = null;
 let signature = null;
-let showHelp = () => {};
 
 function wordBefore(ta) {
   const m = ta.value.slice(0, ta.selectionStart).match(/[A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*$/);
   return m ? m[0] : '';
 }
 
-// Top-level definitions in the notebook's code cells, in notebook order:
+// Top-level definitions in the notebook's math cells, in notebook order:
 // `f(x) = ...`, `f(x) := ...`, `x = ...`, and lambdas `g = (a, b) -> ...`.
 const DEF_RE = /^([ \t]*)([A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*)[ \t]*(?:\(([^()]*)\))?[ \t]*:?=(?!=)[ \t]*(.*)$/gm;
 
-function definitionSites() {
+function definitionSites(nb = state) {
   const out = [];
-  for (const cell of state.cells) {
+  if (!nb) return out;
+  for (const cell of nb.cells) {
     if (cell.type !== 'code') continue;
     for (const m of cell.src.matchAll(DEF_RE)) {
       const name = m[2];
       let params = m[3] != null ? m[3].split(',').map((p) => p.trim()).filter(Boolean) : null;
       const lambda = params == null && m[4].match(/^(?:\(([^()]*)\)|([A-Za-z_Ͱ-Ͽ][\wͰ-Ͽ]*))\s*->/);
       if (lambda) params = (lambda[1] ?? lambda[2]).split(',').map((p) => p.trim()).filter(Boolean);
-      out.push({ name, params, cell, index: m.index + m[1].length, line: m[0].trim() });
+      out.push({ name, params, cell, index: m.index + m[1].length, line: m[0].trim(), rhs: m[4].trim() });
     }
   }
   return out;
@@ -608,10 +962,11 @@ function definitionSites() {
 // The last definition wins, as when the notebook runs top to bottom.
 function userDefinitions() {
   const out = new Map();
-  for (const { name, params, line } of definitionSites()) {
+  for (const site of definitionSites()) {
+    const { name, params, line } = site;
     out.set(name, params
-      ? { name, sig: `${name}(${params.join(', ')})`, params, desc: 'Defined in this notebook.', source: line, user: true, fn: true }
-      : { name, sig: name, params: [], desc: 'Variable defined in this notebook.', source: line, user: true, fn: false });
+      ? { name, sig: `${name}(${params.join(', ')})`, params, desc: 'Defined in this notebook.', source: line, user: true, fn: true, site }
+      : { name, sig: name, params: [], desc: 'Variable defined in this notebook.', source: line, user: true, fn: false, site });
   }
   return out;
 }
@@ -639,9 +994,9 @@ function candidates(prefix) {
 }
 
 function caretRect(cell) {
-  cell.hl.innerHTML = highlight(cell.ta.value, cell.ta.selectionStart);
+  paint(cell, cell.ta.selectionStart);
   const r = $('.caret-mark', cell.hl).getBoundingClientRect();
-  cell.hl.innerHTML = highlight(cell.ta.value);
+  paint(cell);
   return r;
 }
 
@@ -741,6 +1096,8 @@ function updateSignature(cell) {
   const call = enclosingCall(ta.value, ta.selectionStart);
   const user = call && userDefinitions().get(call.name);
   const d = call && (user?.fn ? user : docFor.get(call.name));
+  const word = wordAtCaret(ta);
+  followCaret(docFor.has(word) && !user ? docFor.get(word) : d && !user?.fn ? d : null, d && !user?.fn ? call.arg : -1);
   if (!d || !d.params?.length && d.group === 'Constants') { hideSignature(); return; }
   // Which parameter is active: a trailing "..." repeats the one before it.
   const ps = d.params;
@@ -778,9 +1135,6 @@ function hideSignature() {
 // ---------------------------------------------------------------------------
 // Hover documentation and go to definition
 
-const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
-const MOD_KEY = IS_MAC ? '⌘' : 'Ctrl';
-const modHeld = (e) => (IS_MAC ? e.metaKey : e.ctrlKey);
 let hover = null; // { cell, name, span, timer, el }
 let lastPointer = null; // { cell, x, y }
 
@@ -797,7 +1151,7 @@ function tokenAt(cell, x, y) {
 // What a name refers to: definitions in the notebook (the one in effect for
 // `from` first), or a builtin's documentation.
 function resolveName(name, from) {
-  const sites = definitionSites().filter((d) => d.name === name);
+  const sites = definitionSites(from.nb).filter((d) => d.name === name);
   if (sites.length) {
     const at = indexOf(from);
     const before = sites.filter((d) => indexOf(d.cell) <= at);
@@ -830,7 +1184,7 @@ function showHover(cell, tok) {
     const d = res.doc;
     kids.push(...docDetail(d));
     if (tok.name !== d.name) kids.splice(1, 0, h('div', { class: 'muted' }, `${tok.name} is another name for ${d.name}`));
-    kids.push(h('div', { class: 'hint' }, `${MOD_KEY}-click or F1 to open it in Help`));
+    kids.push(h('div', { class: 'hint' }, `${MOD_KEY}-click or F1 to open it in the reference`));
   }
   hideHover();
   const el = h('div', { class: 'hovertip', role: 'tooltip' }, kids);
@@ -879,7 +1233,7 @@ function onEditorPointer(e, cell) {
   };
 }
 
-// Go to where `name` is defined: its cell in the notebook, or its Help entry.
+// Go to where `name` is defined: its cell in the notebook, or its reference entry.
 function goToDefinition(name, from) {
   hideHover();
   const res = resolveName(name, from);
@@ -889,9 +1243,7 @@ function goToDefinition(name, from) {
   focusCell(cell);
   cell.ta.setSelectionRange(index, index + name.length);
   cell.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  cell.el.classList.remove('flash');
-  void cell.el.offsetWidth; // restart the animation
-  cell.el.classList.add('flash');
+  flash(cell);
   updateSignature(cell);
 }
 
@@ -921,30 +1273,7 @@ window.addEventListener('scroll', hideHover, { passive: true });
 window.addEventListener('blur', () => { hideHover(); updateLink({}); });
 
 // ---------------------------------------------------------------------------
-// Persistence and sharing
-
-let saveTimer;
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify(serialize())); } catch { /* storage full or disabled */ }
-  }, 300);
-}
-
-function serialize() {
-  return { version: 1, cells: state.cells.map((c) => ({ type: c.type, src: c.src })) };
-}
-
-function load(doc) {
-  state.cells = (doc.cells || []).map((c) => {
-    const cell = newCell(c.type === 'text' ? 'text' : 'code', String(c.src ?? ''));
-    cell.editing = cell.type === 'code' || !cell.src.trim();
-    return cell;
-  });
-  if (state.cells.length === 0) state.cells.push(newCell());
-  state.counter = 0;
-  layout();
-}
+// Files and sharing
 
 const b64url = {
   enc: (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''),
@@ -961,16 +1290,43 @@ async function unpack(s) {
   return JSON.parse(await new Response(stream).text());
 }
 
-async function share() {
-  const url = `${location.origin}${location.pathname}#nb=${await pack(serialize())}`;
-  history.replaceState(null, '', url);
-  try { await navigator.clipboard.writeText(url); toast('Link copied to the clipboard'); }
-  catch { toast('Link is in the address bar'); }
+// A short fingerprint of a shared link, so opening it twice opens one notebook.
+const fingerprint = (s) => { let x = 2166136261; for (let i = 0; i < s.length; i++) x = Math.imul(x ^ s.charCodeAt(i), 16777619); return (x >>> 0).toString(36) + s.length.toString(36); };
+
+const docOf = (id) => opened.get(id)?.serialize() ?? { title: lib.meta(id)?.title, ...lib.doc(id) };
+
+async function shareLink(id = state?.id) {
+  if (!id) return null;
+  return `${location.origin}${location.pathname}#nb=${await pack(docOf(id))}`;
 }
 
-function download() {
-  const blob = new Blob([JSON.stringify(serialize(), null, 2)], { type: 'application/json' });
-  const a = h('a', { href: URL.createObjectURL(blob), download: 'notebook.casnb.json' });
+async function share(id = state?.id) {
+  const url = await shareLink(id);
+  if (!url) return;
+  if (id === state?.id) history.replaceState(null, '', url);
+  try { await navigator.clipboard.writeText(url); toast('Link copied to the clipboard'); }
+  catch { toast(id === state?.id ? 'Link is in the address bar' : 'Could not copy the link'); }
+}
+
+/** Opens the notebook of a share link (one already imported is reused). */
+async function openShared(packed) {
+  const fp = fingerprint(packed);
+  const known = lib.index.notebooks.find((n) => n.shared === fp);
+  if (known) { openNotebook(known.id); return true; }
+  let doc;
+  try { doc = await unpack(packed); } catch { toast('Could not read the shared notebook in the link'); return false; }
+  if (!doc?.cells) return false;
+  newNotebook(lib.freshTitle(String(doc.title || 'Shared notebook')), doc, { shared: fp });
+  return true;
+}
+
+const slug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'notebook';
+
+function download(id = state?.id) {
+  if (!id) return;
+  const doc = docOf(id);
+  const blob = new Blob([JSON.stringify(doc, null, 2)], { type: 'application/json' });
+  const a = h('a', { href: URL.createObjectURL(blob), download: `${slug(doc.title || 'notebook')}.casnb.json` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
@@ -981,15 +1337,17 @@ function upload() {
     const f = input.files[0];
     if (!f) return;
     const text = await f.text();
-    try { load(JSON.parse(text)); }
-    catch { load({ cells: text.split(/\n\s*\n/).map((src) => ({ type: 'code', src })) }); }
+    let doc;
+    try { doc = JSON.parse(text); } catch { doc = { cells: text.split(/\n\s*\n/).map((src) => ({ type: 'code', src })) }; }
+    const base = String(doc.title || f.name.replace(/\.casnb\.json$|\.json$|\.casnb$/i, '') || 'Opened notebook');
+    newNotebook(lib.freshTitle(base), { cells: doc.cells || [] });
     toast(`Opened ${f.name}`);
   };
   input.click();
 }
 
 // ---------------------------------------------------------------------------
-// Toasts, help, theme
+// Toasts and theme
 
 function toast(msg, action, fn) {
   const t = h('div', { class: 'toast', role: 'status' }, msg);
@@ -999,9 +1357,121 @@ function toast(msg, action, fn) {
   setTimeout(() => t.remove(), action ? 5600 : 2800);
 }
 
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('cas-theme', t);
+  redrawPlots();
+}
+const isDark = () => (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark';
+
+// ---------------------------------------------------------------------------
+// Panes: notebooks, outline, workspace, reference
+
+const nbPane = h('div', { class: 'nb-list' });
+const outlinePane = h('div', { class: 'outline' });
+const workspacePane = h('div', { class: 'ws-list' });
+const helpFilter = h('input', { id: 'help-filter', type: 'search', placeholder: 'Search functions…', 'aria-label': 'Search functions', autocomplete: 'off' });
+const helpFollow = h('div', { class: 'help-follow', hidden: true });
+const helpBody = h('div', { id: 'help-body' });
+const helpPane = h('div', { id: 'help-panel', class: 'help' },
+  helpFollow,
+  h('div', { class: 'help-head' }, helpFilter),
+  h('p', { class: 'help-note' }, 'Click an example to run it in a new cell. F1 in the editor opens the entry of the function under the caret.'),
+  helpBody);
+const wsCount = h('span', { class: 'pane-count' });
+const svgIcon = (inner) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
+
+let panes = null;
+panes = createPanes({
+  notebooks: {
+    title: 'Notebooks', body: nbPane,
+    icon: svgIcon('<path d="M5 5a2 2 0 0 1 2-2h12v15H7a2 2 0 0 0-2 2z"/><path d="M5 20a2 2 0 0 0 2 1h12v-3"/>'),
+    actions: h('button', { class: 'icon pane-action', 'aria-label': 'New notebook', title: 'New notebook', onclick: () => newNotebook() }, ICON.plus()),
+  },
+  outline: { title: 'Outline', body: outlinePane, icon: svgIcon('<path d="M4 6h16M9 12h11M9 18h11"/>') },
+  workspace: {
+    title: 'Workspace', body: workspacePane, actions: wsCount,
+    icon: svgIcon('<path d="M8 4c-2 0-3 1-3 3v2c0 1.5-1 3-2 3 1 0 2 1.5 2 3v2c0 2 1 3 3 3M16 4c2 0 3 1 3 3v2c0 1.5 1 3 2 3-1 0-2 1.5-2 3v2c0 2-1 3-3 3"/>'),
+  },
+  help: {
+    title: 'Reference', body: helpPane,
+    icon: svgIcon('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5v.01"/>'),
+    actions: h('button', { id: 'help-close', class: 'icon pane-action', 'aria-label': 'Close the reference', title: 'Close', onclick: () => panes.fold('help', true) }, ICON.close()),
+  },
+}, () => {
+  document.body.classList.toggle('help-open', panes?.isVisible('help') ?? false);
+  measureTop();
+});
+document.body.classList.toggle('help-open', panes.isVisible('help'));
+
+let paneTimer = null;
+function scheduleSidePanes() {
+  clearTimeout(paneTimer);
+  paneTimer = setTimeout(refreshPanes, 200);
+}
+
+function refreshPanes() {
+  renderNotebooksPane();
+  renderOutline();
+  renderWorkspace();
+}
+
+function renderNotebooksPane() {
+  const all = lib.all;
+  const shown = all.slice(0, 12);
+  nbPane.replaceChildren(...shown.map((m) => h('button', {
+    class: `nb-item${m.id === state?.id && !libraryShown ? ' active' : ''}`, title: m.title, onclick: () => openNotebook(m.id),
+  }, h('span', { class: 'nb-name' }, m.title), opened.has(m.id) ? h('span', { class: 'nb-open', title: 'Open in a tab' }) : null, h('span', { class: 'nb-when' }, timeAgo(m.updated)))),
+  h('button', { class: 'link-btn', onclick: showLibrary }, all.length > shown.length ? `All ${all.length} notebooks →` : 'All notebooks →'));
+}
+
+function headings(nb = state) {
+  const out = [];
+  for (const cell of nb?.cells ?? []) {
+    if (cell.type !== 'text') continue;
+    for (const m of cell.src.matchAll(/^(#{1,4})\s+(.+)$/gm)) out.push({ level: m[1].length, text: m[2].replace(/[*`$]/g, ''), cell });
+  }
+  return out;
+}
+
+function renderOutline() {
+  const hs = headings();
+  if (!hs.length) { outlinePane.replaceChildren(h('p', { class: 'pane-empty' }, 'Headings in text cells (# Title) appear here.')); return; }
+  const min = Math.min(...hs.map((x) => x.level));
+  outlinePane.replaceChildren(...hs.map((x) => h('button', {
+    class: 'outline-item', style: `padding-left: ${10 + (x.level - min) * 14}px`,
+    onclick: () => { x.cell.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); flash(x.cell); },
+  }, x.text)));
+  markOutline();
+}
+
+// Marks the heading of the section in view.
+function markOutline() {
+  const items = [...outlinePane.querySelectorAll('.outline-item')];
+  if (!items.length) return;
+  const hs = headings();
+  let k = 0;
+  const top = parseFloat(getComputedStyle(document.body).getPropertyValue('--top')) || 0;
+  hs.forEach((x, i) => { if (x.cell.el && x.cell.el.getBoundingClientRect().top < top + 80) k = i; });
+  items.forEach((b, i) => b.classList.toggle('current', i === k));
+}
+window.addEventListener('scroll', () => requestAnimationFrame(markOutline), { passive: true });
+
+function renderWorkspace() {
+  const defs = [...userDefinitions().values()];
+  wsCount.textContent = defs.length ? plural(defs.length, 'name') : '';
+  if (!defs.length) { workspacePane.replaceChildren(h('p', { class: 'pane-empty' }, 'Variables and functions you define appear here.')); return; }
+  workspacePane.replaceChildren(...defs.map((d) => {
+    const cellNo = indexOf(d.site.cell) + 1;
+    const ran = d.site.cell.count != null && !d.site.cell.error;
+    return h('button', { class: 'ws-item', title: `${d.source}\nClick to go to the definition`, onclick: () => goToDefinition(d.name, state.cells[state.cells.length - 1]) },
+      h('span', { class: 'ws-top' }, h('code', { class: 'ws-name' }, d.sig), h('span', { class: 'ws-kind' }, `${d.fn ? 'function' : 'value'} · cell ${cellNo}`)),
+      h('code', { class: `ws-src${ran ? '' : ' not-run'}` }, d.site.rhs.length > 60 ? d.site.rhs.slice(0, 58) + '…' : d.site.rhs));
+  }));
+}
+
+// The reference: every function, the language, the argument types and keys.
 function buildHelp() {
-  const panel = $('#help-body');
-  const filter = $('#help-filter');
   const groups = [];
   for (const d of FN_DOCS) {
     let g = groups.find((x) => x.name === d.group);
@@ -1009,75 +1479,352 @@ function buildHelp() {
     g.items.push(d);
   }
   const example = (src) => h('code', { class: 'example', title: 'Run in a new cell', onclick: () => tryExample(src) }, src);
+  const keys = h('div', {}, h('h3', {}, 'Keys'), h('dl', {}, KEYS.flatMap(([k, d]) => [h('dt', {}, k), h('dd', {}, d)])));
   const render = () => {
-    const q = filter.value.trim().toLowerCase();
+    const q = helpFilter.value.trim().toLowerCase();
     const hit = (...texts) => !q || texts.some((t) => t.toLowerCase().includes(q));
-    panel.replaceChildren();
+    helpBody.replaceChildren();
     const lang = LANGUAGE.filter(([src, desc]) => hit(src, desc));
     if (lang.length) {
-      panel.append(h('h3', {}, 'Language'));
-      panel.append(h('dl', {}, lang.flatMap(([src, desc]) => [h('dt', {}, example(src)), h('dd', {}, desc)])));
+      helpBody.append(h('h3', {}, 'Language'));
+      helpBody.append(h('dl', {}, lang.flatMap(([src, desc]) => [h('dt', {}, example(src)), h('dd', {}, desc)])));
     }
     const types = [...TYPE_DOCS].filter(([t, desc]) => hit(t, desc) || (q && 'argument types'.includes(q)));
     if (types.length) {
-      panel.append(h('h3', {}, 'Argument types'));
-      panel.append(h('dl', { class: 'types' }, types.flatMap(([t, desc]) => [h('dt', {}, h('span', { class: 'sig' }, t)), h('dd', {}, desc)])));
+      helpBody.append(h('h3', {}, 'Argument types'));
+      helpBody.append(h('dl', { class: 'types' }, types.flatMap(([t, desc]) => [h('dt', {}, h('span', { class: 'sig' }, t)), h('dd', {}, desc)])));
     }
     // An exact name match comes first.
-    const exact = q && docFor.get(filter.value.trim());
+    const exact = q && docFor.get(helpFilter.value.trim());
     for (const g of groups) {
       const shown = g.items.filter((d) => hit(d.name, d.desc, d.group, ...d.aliases));
       if (!shown.length) continue;
-      panel.append(h('h3', {}, g.name));
+      helpBody.append(h('h3', {}, g.name));
       const dl = h('dl');
       for (const d of shown) {
         const dt = h('dt', { id: `doc-${d.name}`, class: d === exact ? 'exact' : '' }, h('span', { class: 'sig' }, d.sig));
         if (d.aliases.length) dt.append(h('span', { class: 'aliases' }, ` also ${d.aliases.join(', ')}`));
         dl.append(dt, h('dd', {}, d.desc, d.example ? h('div', {}, example(d.example)) : null));
       }
-      panel.append(dl);
+      helpBody.append(dl);
     }
-    if (exact) $(`#doc-${CSS.escape(exact.name)}`, panel)?.scrollIntoView({ block: 'nearest' });
-    if (!panel.children.length) panel.append(h('p', { class: 'help-note' }, 'No function matches.'));
-    else if (!q) panel.append(keys);
+    if (exact) $(`#doc-${CSS.escape(exact.name)}`, helpBody)?.scrollIntoView({ block: 'nearest' });
+    if (!helpBody.children.length) helpBody.append(h('p', { class: 'help-note' }, 'No function matches.'));
+    else if (!q) helpBody.append(keys);
   };
-  const keys = h('div', {}, h('h3', {}, 'Keys'), h('dl', {},
-    h('dt', {}, 'Shift+Enter'), h('dd', {}, 'Run the cell and go to the next one.'),
-    h('dt', {}, 'Ctrl+Enter'), h('dd', {}, 'Run the cell and stay.'),
-    h('dt', {}, 'Alt+Enter'), h('dd', {}, 'Run and insert a cell below.'),
-    h('dt', {}, 'Tab / Ctrl+Space'), h('dd', {}, 'Complete a name; suggestions also appear as you type.'),
-    h('dt', {}, 'F1'), h('dd', {}, 'Show the documentation of the function under the caret.'),
-    h('dt', {}, `${MOD_KEY}-click / F12`), h('dd', {}, 'Go to the definition of a name (Help for builtins). Hover a name for its documentation.'),
-    h('dt', {}, '↑ / ↓ at the edges'), h('dd', {}, 'Move between cells.'),
-    h('dt', {}, 'Esc'), h('dd', {}, 'Close a popup, then leave the editor.')));
-  filter.addEventListener('input', render);
+  helpFilter.addEventListener('input', render);
+  helpFilter.addEventListener('keydown', (e) => { if (e.key === 'Escape' && helpFilter.value) { e.stopPropagation(); helpFilter.value = ''; render(); } });
   render();
   return (name) => {
-    filter.value = name;
+    helpFilter.value = name ?? '';
+    panes.show('help');
     render();
-    document.body.classList.add('help-open');
   };
 }
 
-function tryExample(sig) {
-  const at = state.focused ? indexOf(state.focused) : state.cells.length - 1;
-  const target = state.focused && !state.focused.src.trim() && state.focused.type === 'code' ? state.focused : insertCell(at, 'code', '', false);
-  target.ta.value = sig;
+// While the reference is open, it shows the builtin under the caret.
+let followed = null;
+function followCaret(d, arg = -1) {
+  if (!document.body.classList.contains('help-open')) return;
+  const key = d ? `${d.name}:${arg}` : null;
+  if (key === followed) return;
+  followed = key;
+  helpFollow.hidden = !d;
+  if (!d) return;
+  const types = d.types ?? [];
+  const params = d.params.map((p, k) => h('div', { class: `fp${k === arg || (d.params.at(-1) === '...' && k === d.params.length - 2 && arg >= k) ? ' on' : ''}` },
+    h('code', {}, p), h('span', {}, types[k] ?? '')));
+  helpFollow.replaceChildren(
+    h('div', { class: 'follow-label' }, 'At the caret'),
+    h('div', { class: 'sig' }, d.sig),
+    h('div', { class: 'follow-desc' }, d.desc),
+    params.length ? h('div', { class: 'follow-params' }, params) : null,
+    d.example ? h('button', { class: 'follow-example', title: 'Run in a new cell', onclick: () => tryExample(d.example) }, h('code', {}, d.example), h('span', {}, 'Run below')) : null);
+}
+
+function tryExample(src) {
+  if (!state) return;
+  const f = state.focused && state.cells.includes(state.focused) ? state.focused : null;
+  const at = f ? indexOf(f) : state.cells.length - 1;
+  const target = f && !f.src.trim() && f.type === 'code' ? f : insertCell(at, 'code', '', false);
+  target.ta.value = src;
   target.ta.dispatchEvent(new Event('input'));
   runFrom(target);
   focusCell(target, true);
 }
 
-function setTheme(t) {
-  document.documentElement.dataset.theme = t;
-  localStorage.setItem('cas-theme', t);
+const KEYS = [
+  ['Shift+Enter', 'Run the cell and go to the next one.'],
+  [`${MOD_KEY}+Enter`, 'Run the cell and stay.'],
+  ['Alt+Enter', 'Run and insert a cell below.'],
+  [`${MOD_KEY}+K`, 'Search functions, cells, notebooks and commands.'],
+  ['Tab / Ctrl+Space', 'Complete a name; suggestions also appear as you type.'],
+  ['F1', 'Show the documentation of the function under the caret.'],
+  [`${MOD_KEY}-click / F12`, 'Go to the definition of a name (the reference for builtins).'],
+  ['↑ / ↓ at the edges', 'Move between cells.'],
+  ['Esc', 'Leave the editor; the cell stays selected.'],
+  ['j / k', 'With a cell selected: select the next or previous cell.'],
+  ['a / b', 'With a cell selected: add a cell above or below.'],
+  ['m / t', 'With a cell selected: make it a math or a text cell.'],
+  ['Enter', 'With a cell selected: edit it.'],
+  [`${MOD_KEY}+B / ${MOD_KEY}+Alt+B`, 'Show or hide the left or right sidebar.'],
+  [`${MOD_KEY}+\\`, 'Focus mode: hide both sidebars.'],
+  ['Alt+N', 'New notebook.'],
+];
+
+// ---------------------------------------------------------------------------
+// Library view
+
+function showLibrary() {
+  if (state) { state.scroll = scrollY; flushSave(state); }
+  closeCompletion(); hideSignature(); hideHover();
+  libraryShown = true;
+  $('#notebook').hidden = true;
+  $('#library').hidden = false;
+  document.body.classList.add('library-mode');
+  renderLibrary();
+  updateTitle();
+  renderTabs();
+  renderNotebooksPane();
+  scrollTo(0, 0);
+}
+
+function hideLibrary(render = true) {
+  if (!libraryShown) return;
+  libraryShown = false;
+  $('#library').hidden = true;
+  $('#notebook').hidden = false;
+  document.body.classList.remove('library-mode');
+  if (render) { updateTitle(); renderTabs(); renderNotebooksPane(); }
+}
+
+let libFilter = '';
+function renderLibrary() {
+  const root = $('#library');
+  const filter = h('input', { type: 'search', class: 'lib-filter', placeholder: 'Filter by name or content', 'aria-label': 'Filter notebooks', value: libFilter });
+  const grid = h('div', { class: 'lib-grid' });
+  const fill = () => {
+    const q = libFilter.trim().toLowerCase();
+    const list = lib.all.filter((m) => !q || [m.title, m.preview ?? '', m.blurb ?? ''].some((t) => t.toLowerCase().includes(q)));
+    grid.replaceChildren(...list.map(card), h('button', { class: 'lib-card lib-blank', onclick: () => newNotebook() }, ICON.plus(), h('span', {}, 'Blank notebook'), h('kbd', {}, 'Alt N')));
+  };
+  filter.addEventListener('input', () => { libFilter = filter.value; fill(); });
+  fill();
+  root.replaceChildren(
+    h('div', { class: 'lib-head' },
+      h('h1', { id: 'library-title' }, 'Notebooks'),
+      filter,
+      h('button', { class: 'btn', onclick: upload }, 'Open .json'),
+      h('button', { class: 'btn', onclick: pasteLink }, 'Paste share link'),
+      h('button', { class: 'btn primary', onclick: () => newNotebook() }, '+ New notebook')),
+    h('p', { class: 'lib-note' }, `${plural(lib.index.notebooks.length, 'notebook')}, stored in this browser. Download one as a file to keep it elsewhere.`),
+    grid,
+    h('h2', {}, 'Start from an example'),
+    h('div', { class: 'lib-examples' }, EXAMPLES.map((ex) => h('button', { class: 'lib-example', onclick: () => openExample(ex) }, h('b', {}, ex.title), h('span', {}, ex.desc)))));
+}
+
+function card(m) {
+  let preview = null;
+  if (m.preview) {
+    try { const ml = JSON.parse(K.kernel_preview(m.preview)); if (ml) preview = h('div', { class: 'lib-math', html: ml }); } catch { /* not an expression */ }
+    if (!preview) preview = h('code', { class: 'lib-code' }, m.preview);
+  } else preview = h('div', { class: 'lib-blurb' }, m.blurb || 'Empty notebook');
+  const title = h('span', { class: 'lib-title' }, m.title);
+  const menuBtn = h('button', { class: 'icon lib-menu', 'aria-label': `Actions for ${m.title}`, 'aria-haspopup': 'menu', onclick: (e) => {
+    e.stopPropagation();
+    popMenu(menuBtn, [
+      { label: 'Open', run: () => openNotebook(m.id) },
+      { label: 'Rename', run: () => renameInCard(m, title) },
+      { label: 'Duplicate', run: () => { duplicateNotebook(m.id); } },
+      { label: 'Download .json', run: () => download(m.id) },
+      { label: 'Copy share link', run: () => share(m.id) },
+      '-',
+      { label: 'Delete', danger: true, run: () => deleteNotebook(m.id) },
+    ]);
+  } }, ICON.more());
+  return h('div', { class: `lib-card${opened.has(m.id) ? ' is-open' : ''}` },
+    h('button', { class: 'lib-open', onclick: () => openNotebook(m.id), 'aria-label': `Open ${m.title}` }, h('div', { class: 'lib-preview' }, preview)),
+    h('div', { class: 'lib-info' },
+      h('div', { class: 'lib-row' }, title, opened.has(m.id) ? h('span', { class: 'badge' }, 'open') : null, menuBtn),
+      h('div', { class: 'lib-meta' }, `${plural(m.ncells ?? 0, 'cell')} · edited ${timeAgo(m.updated)}`)));
+}
+
+function renameInCard(m, titleEl) {
+  const input = h('input', { class: 'lib-rename', value: m.title, 'aria-label': 'Notebook title' });
+  titleEl.replaceWith(input);
+  input.focus();
+  input.select();
+  let done = false;
+  const commit = (ok) => { if (done) return; done = true; if (ok) renameNotebook(m.id, input.value); renderLibrary(); };
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') commit(true); if (e.key === 'Escape') commit(false); });
+  input.addEventListener('blur', () => commit(true));
+}
+
+async function pasteLink() {
+  let text = '';
+  try { text = await navigator.clipboard.readText(); } catch { /* not allowed */ }
+  if (!/#nb=/.test(text)) text = prompt('Paste a share link') ?? '';
+  const m = text.match(/#nb=([A-Za-z0-9_-]+)/);
+  if (m) await openShared(m[1]);
+  else if (text) toast('That is not a notebook link');
 }
 
 // ---------------------------------------------------------------------------
-// Welcome notebook
+// Command palette
+
+function commands() {
+  const nbCmd = (c) => ({ ...c, disabled: !state || c.disabled });
+  const list = [
+    nbCmd({ label: 'Run all cells', run: () => runAll() }),
+    nbCmd({ label: 'Stop the computation', run: () => stop(), disabled: !state?.kernel?.busy }),
+    nbCmd({ label: 'Restart the kernel and clear variables', run: () => restart() }),
+    nbCmd({ label: 'Clear all outputs', run: () => clearOutputs() }),
+    { label: 'New notebook', kbd: 'Alt+N', run: () => newNotebook() },
+    { label: 'Open a notebook file…', run: upload },
+    nbCmd({ label: 'Save the notebook as a file', run: () => download() }),
+    nbCmd({ label: 'Copy share link', run: () => share() }),
+    nbCmd({ label: 'Rename the notebook', run: () => { const t = $('#nb-title'); t.focus(); t.select(); } }),
+    nbCmd({ label: 'Duplicate the notebook', run: () => duplicateNotebook(state.id) }),
+    nbCmd({ label: 'Close the notebook', run: () => closeTab(state.id) }),
+    { label: 'Show all notebooks', run: showLibrary },
+    { label: 'Paste a share link', run: pasteLink },
+    nbCmd({ label: 'Add a math cell at the end', run: () => insertCell(state.cells.length - 1, 'code') }),
+    nbCmd({ label: 'Add a text cell at the end', run: () => insertCell(state.cells.length - 1, 'text') }),
+    { label: 'Toggle the left sidebar', kbd: `${MOD_KEY}+B`, run: () => panes.toggle('left') },
+    { label: 'Toggle the right sidebar', kbd: `${MOD_KEY}+Alt+B`, run: () => panes.toggle('right') },
+    { label: 'Focus mode', kbd: `${MOD_KEY}+\\`, run: () => panes.toggleFocus() },
+    ...Object.entries(PRESETS).map(([k, p]) => ({ label: `Layout: ${p.label}`, sub: p.desc, run: () => panes.preset(k) })),
+    { label: 'Layout: reset', run: () => panes.reset() },
+    { label: 'Show the notebooks pane', run: () => panes.show('notebooks') },
+    { label: 'Show the outline', run: () => panes.show('outline') },
+    { label: 'Show the workspace', run: () => panes.show('workspace') },
+    { label: 'Show the reference', kbd: 'F1', run: () => showHelp('') },
+    { label: `Reactive updates: turn ${$('#auto-deps').checked ? 'off' : 'on'}`, run: () => { const c = $('#auto-deps'); c.checked = !c.checked; c.dispatchEvent(new Event('change')); } },
+    { label: `Theme: ${isDark() ? 'light' : 'dark'}`, run: () => setTheme(isDark() ? 'light' : 'dark') },
+  ];
+  return list.filter((c) => !c.disabled);
+}
+
+function fnLabel(c) {
+  const params = c.fn && c.params?.length ? `(${c.params.join(', ')})` : c.fn ? '()' : '';
+  return h('span', {}, h('b', { class: 'mono' }, c.name), h('span', { class: 'mono muted' }, params));
+}
+
+function insertFunction(c) {
+  if (!state) return;
+  const f = state.focused && state.cells.includes(state.focused) && state.focused.type === 'code' ? state.focused : null;
+  const target = f ?? insertCell(state.cells.length - 1, 'code', '', false);
+  target.ta.focus();
+  if (target.caret) target.ta.setSelectionRange(...target.caret);
+  const isFn = c.fn && target.ta.value[target.ta.selectionStart] !== '(';
+  insertText(target.ta, c.name + (isFn ? '()' : ''), c.name.length + (isFn ? 1 : 0));
+  updateSignature(target);
+}
+
+function paletteSearch(q, scope) {
+  const groups = [];
+  const lq = q.toLowerCase();
+  const want = (s) => scope === 'all' || scope === s;
+  if (want('functions') && (q || scope === 'functions')) {
+    const list = (q ? candidates(q) : [...docFor.values()].filter((d, i, a) => a.indexOf(d) === i).map((d) => ({ ...d, fn: d.group !== 'Constants' })))
+      .slice(0, scope === 'functions' ? 80 : 6);
+    groups.push({ name: 'Functions', items: list.map((c) => ({
+      label: fnLabel(c), sub: c.user ? 'yours' : c.alias ? `→ ${c.alias}` : c.group, hint: state ? 'insert' : '',
+      detail: () => h('div', {}, ...docDetail(c),
+        c.example ? h('button', { class: 'mini', onclick: () => { palette.close(false); tryExample(c.example); } }, 'Run the example') : null,
+        h('p', { class: 'muted' }, '↵ inserts it at the caret')),
+      run: () => insertFunction(c),
+    })) });
+  }
+  if (want('cells') && state) {
+    const hits = state.cells.map((c, i) => ({ c, i })).filter(({ c }) => c.src.trim() && (!lq || c.src.toLowerCase().includes(lq)));
+    groups.push({ name: 'In this notebook', items: hits.slice(0, scope === 'cells' ? 50 : 5).map(({ c, i }) => {
+      const line = c.src.split('\n').find((l) => !lq || l.toLowerCase().includes(lq)) ?? c.src;
+      return { label: h('span', { class: c.type === 'code' ? 'mono' : '' }, line.trim().slice(0, 90)), sub: `${c.type === 'code' ? 'math' : 'text'} cell ${i + 1}`, hint: 'jump',
+        run: () => { c.el.scrollIntoView({ block: 'center' }); flash(c); if (c.type === 'code') focusCell(c, true); } };
+    }) });
+  }
+  if (want('notebooks')) {
+    const list = lib.all.filter((m) => !lq || m.title.toLowerCase().includes(lq));
+    groups.push({ name: 'Notebooks', items: list.slice(0, scope === 'notebooks' ? 50 : q ? 5 : 4).map((m) => ({
+      label: m.title, sub: `edited ${timeAgo(m.updated)}`, hint: m.id === state?.id ? 'current' : opened.has(m.id) ? 'open' : '',
+      run: () => openNotebook(m.id) })) });
+  }
+  if (want('commands')) {
+    const list = commands().filter((c) => !lq || c.label.toLowerCase().includes(lq) || c.sub?.toLowerCase().includes(lq));
+    groups.push({ name: 'Commands', items: list.slice(0, scope === 'commands' || !q ? 40 : 8) });
+  }
+  return groups;
+}
+
+const palette = createPalette(paletteSearch);
+
+// ---------------------------------------------------------------------------
+// Header menus
+
+function moreMenu() {
+  popMenu($('#more-btn'), [
+    { id: 'new', label: 'New notebook', kbd: 'Alt+N', run: () => newNotebook() },
+    { id: 'upload', label: 'Open a file…', run: upload },
+    { id: 'download', label: 'Save as a file', run: () => download(), disabled: !state },
+    { label: 'Share link', run: () => share(), disabled: !state },
+    { label: 'All notebooks', run: showLibrary },
+    '-',
+    { id: 'restart', label: 'Restart kernel', desc: 'Clears every variable', run: () => restart(), disabled: !state },
+    { id: 'clear', label: 'Clear outputs', run: () => clearOutputs(), disabled: !state },
+    '-',
+    { id: 'theme', label: isDark() ? 'Light theme' : 'Dark theme', run: () => setTheme(isDark() ? 'light' : 'dark') },
+    { id: 'help', label: 'Reference and shortcuts', kbd: 'F1', run: () => showHelp('') },
+  ]);
+}
+
+function layoutMenu() {
+  const L = panes.layout;
+  popMenu($('#layout-btn'), [
+    ...Object.entries(PRESETS).map(([k, p]) => ({ label: p.label, desc: p.desc, run: () => panes.preset(k),
+      checked: k === 'focus' ? L.focus : !L.focus && L.open.left === p.open.left && L.open.right === p.open.right && String(L.left) === String(p.left) && String(L.right) === String(p.right) })),
+    '-',
+    { label: 'Left sidebar', kbd: `${MOD_KEY}+B`, run: () => panes.toggle('left'), checked: L.open.left && !L.focus },
+    { label: 'Right sidebar', kbd: `${MOD_KEY}+Alt+B`, run: () => panes.toggle('right'), checked: L.open.right && !L.focus },
+    { label: 'Reset layout', run: () => panes.reset() },
+  ]);
+}
+
+// ---------------------------------------------------------------------------
+// Math keys for touch screens, above the on-screen keyboard
+
+const COARSE = matchMedia('(pointer: coarse)');
+const MATH_KEYS = [['^', '^'], ['(', '()', 1], [')', ')'], ['[ ]', '[]', 1], ['x', 'x'], ['π', 'pi'], ['√', 'sqrt()', 5], ['∞', 'oo'], [',', ', '], ['=', ' = ']];
+let mathKeysCell = null;
+function buildMathKeys() {
+  const bar = $('#mathkeys');
+  const keys = h('div', { class: 'mk-keys' }, MATH_KEYS.map(([label, text, caret]) => h('button', {
+    class: 'mk', onpointerdown: (e) => e.preventDefault(),
+    onclick: () => { if (mathKeysCell) insertText(mathKeysCell.ta, text, caret ?? text.length); },
+  }, label)));
+  const run = h('button', { class: 'mk run', onpointerdown: (e) => e.preventDefault(), onclick: () => { if (mathKeysCell) runFrom(mathKeysCell); } }, 'Run cell');
+  bar.append(keys, run);
+}
+function showMathKeys(cell) {
+  if (!COARSE.matches || cell.type !== 'code') return;
+  mathKeysCell = cell;
+  $('#mathkeys').hidden = false;
+  document.body.classList.add('mathkeys-on');
+}
+function hideMathKeys() {
+  setTimeout(() => {
+    if (document.activeElement?.tagName === 'TEXTAREA') return;
+    mathKeysCell = null;
+    $('#mathkeys').hidden = true;
+    document.body.classList.remove('mathkeys-on');
+  }, 100);
+}
+
+// ---------------------------------------------------------------------------
+// Welcome notebook and examples
 
 const WELCOME = [
-  ['text', '# Welcome\nA computer algebra system written in MoonBit, running entirely in your browser. Press **Shift+Enter** to run a cell, and open **Help** for the full list of functions.'],
+  ['text', '# Welcome\nA computer algebra system written in MoonBit, running entirely in your browser. Press **Shift+Enter** to run a cell. Press **Ctrl+K** (⌘K on a Mac) to search functions and commands, and open the **Reference** pane for every function.'],
   ['code', 'expand((x + y)^4)'],
   ['code', 'factor(x^6 - 1)'],
   ['code', 'f(x) = x^3 sin(x)\ndiff(f(x), x)'],
@@ -1107,61 +1854,83 @@ const WELCOME = [
   ['code', '2^200 + 1/3'],
 ];
 
+// The examples: the whole tour, then each of its sections on its own.
+const section = (title) => {
+  const i = WELCOME.findIndex(([t, s]) => t === 'text' && s.startsWith(`## ${title}`));
+  const j = WELCOME.findIndex(([t, s], k) => k > i && t === 'text' && s.startsWith('## '));
+  return WELCOME.slice(i, j < 0 ? undefined : j);
+};
+const EXAMPLES = [
+  { title: 'Welcome tour', desc: 'algebra, calculus, matrices, plots', cells: WELCOME },
+  { title: 'Calculus', desc: 'derivatives, integrals, limits, series', cells: [['text', '# Calculus'], ...WELCOME.slice(1, 10)] },
+  { title: 'Linear algebra', desc: 'eigenvalues, inverses, Jordan form', cells: section('Linear algebra') },
+  { title: 'Complex analysis', desc: 'residues, contours, domain colouring', cells: section('Complex analysis') },
+  { title: 'Primes', desc: 'counting and factoring', cells: section('Primes') },
+];
+function openExample(ex) {
+  newNotebook(lib.freshTitle(ex.title), { cells: ex.cells.map(([type, src]) => ({ type, src })) });
+  runAll();
+}
+
 // ---------------------------------------------------------------------------
 // Startup
 
-async function init() {
-  const pill = $('#status');
-  kernel = new Kernel((s) => {
-    pill.dataset.state = s;
-    pill.textContent = { loading: 'loading', busy: 'running', idle: 'ready', error: 'error' }[s];
-    pill.title = kernel?.backend ? `Kernel: ${kernel.backend}` : '';
-    pill.dataset.backend = kernel?.backend ?? '';
-    $('#stop').disabled = s !== 'busy';
-  });
+let showHelp = () => {};
 
+function measureTop() {
+  document.body.style.setProperty('--top', `${$('#top').offsetHeight}px`);
+}
+
+async function init() {
   const theme = localStorage.getItem('cas-theme');
   if (theme) document.documentElement.dataset.theme = theme;
+  $('#palette-kbd').textContent = IS_MAC ? '⌘K' : 'Ctrl K';
+  new ResizeObserver(measureTop).observe($('#top'));
+  measureTop();
 
-  $('#run-all').onclick = runAll;
-  $('#stop').onclick = stop;
-  $('#restart').onclick = restart;
-  $('#clear').onclick = clearOutputs;
-  $('#share').onclick = share;
-  $('#download').onclick = download;
-  $('#upload').onclick = upload;
-  $('#new').onclick = () => {
-    const prev = serialize();
-    load({ cells: [{ type: 'code', src: '' }] });
-    history.replaceState(null, '', location.pathname);
-    restart();
-    toast('New notebook', 'Undo', () => load(prev));
-    focusCell(state.cells[0]);
-  };
-  $('#theme').onclick = () => {
-    const cur = document.documentElement.dataset.theme
-      || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-    setTheme(cur === 'dark' ? 'light' : 'dark');
-    redrawPlots();
-  };
-  $('#help').onclick = () => document.body.classList.toggle('help-open');
-  $('#help-close').onclick = () => document.body.classList.remove('help-open');
+  $('#run-all').onclick = () => runAll();
+  $('#stop').onclick = () => stop();
+  $('#share').onclick = () => share();
+  $('#more-btn').onclick = moreMenu;
+  $('#layout-btn').onclick = layoutMenu;
+  $('#palette-open').onclick = () => palette.open();
+  $('#tab-new').onclick = () => newNotebook();
+  $('#library-open').onclick = showLibrary;
+  const title = $('#nb-title');
+  title.addEventListener('input', () => {
+    title.size = Math.max(8, Math.min(40, title.value.length + 1));
+    if (state && !libraryShown) { lib.rename(state.id, title.value.trim() || 'Untitled'); renderTabs(); scheduleSidePanes(); }
+  });
+  title.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); title.blur(); } });
+  title.addEventListener('blur', () => { if (state && !libraryShown && !title.value.trim()) { title.value = 'Untitled'; renameNotebook(state.id, 'Untitled'); } });
   $('#auto-deps').checked = localStorage.getItem('cas-auto-deps') !== 'off';
   $('#auto-deps').onchange = (e) => localStorage.setItem('cas-auto-deps', e.target.checked ? 'on' : 'off');
+  buildMathKeys();
+
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 's') { e.preventDefault(); save(); toast('Saved in this browser'); }
-    if (e.key === 'Escape' && document.body.classList.contains('help-open')) document.body.classList.remove('help-open');
+    if (palette.isOpen) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && e.code === 'KeyK') { e.preventDefault(); palette.open(); return; }
+    if (mod && e.code === 'KeyS') { e.preventDefault(); if (state) { flushSave(state); toast('Saved in this browser'); } return; }
+    if (mod && e.code === 'KeyB') { e.preventDefault(); panes.toggle(e.altKey ? 'right' : 'left'); return; }
+    if (mod && e.code === 'Backslash') { e.preventDefault(); panes.toggleFocus(); return; }
+    if (e.altKey && !mod && e.code === 'KeyN') { e.preventDefault(); newNotebook(); return; }
+    onCellModeKey(e);
   });
+  document.addEventListener('focusin', (e) => { if (state?.selected && e.target !== state.selected.el) select(null); });
   showHelp = buildHelp();
 
-  let doc = null;
+  // A shared link opens its notebook; otherwise the tabs of last time.
   const m = location.hash.match(/^#nb=(.+)$/);
-  if (m) { try { doc = await unpack(m[1]); } catch { toast('Could not read the shared notebook in the link'); } }
-  if (!doc) { try { doc = JSON.parse(localStorage.getItem(STORE_KEY)); } catch { doc = null; } }
-  if (!doc || !doc.cells || doc.cells.length === 0) doc = { cells: WELCOME.map(([type, src]) => ({ type, src })) };
-  load(doc);
-  // Text cells start rendered.
-  for (const c of state.cells) if (c.type === 'text' && c.src.trim()) { c.editing = false; renderCell(c); }
+  let shown = false;
+  const { open: openIds, active } = lib.index;
+  for (const id of openIds) openNotebook(id, { show: false });
+  if (m) shown = await openShared(m[1]);
+  if (!shown) {
+    const id = active ?? openIds[0] ?? lib.all[0]?.id;
+    if (id) openNotebook(id);
+    else newNotebook('Welcome', { cells: WELCOME.map(([type, src]) => ({ type, src })) });
+  }
   if (new URLSearchParams(location.search).has('run')) runAll();
 }
 
