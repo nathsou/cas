@@ -49,18 +49,46 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 
 ## The notebook
 
+### Notebooks
+
+- **Tabs.** Each open notebook has a tab and its own kernel, so variables in one notebook never leak into another. **+** or **Alt+N** creates a notebook, and a tab's **×** closes it without deleting it. Click the title in the header to rename the notebook.
+- **All notebooks** shows every notebook saved in this browser as a card with a preview of its first result. A card's menu opens, renames, duplicates, downloads, shares or deletes the notebook. A deleted notebook can be restored from the *Undo* notice. The same page has examples to start from, **Open .json** and **Paste share link**.
+- Notebooks are saved in your browser as you type. **Share link** puts the whole notebook, compressed, into a URL. Opening one adds it as a new notebook, or switches to it if you opened that link before. **Save as a file** and **Open a file…** use `.json` files.
+
+### Search and commands
+
+**⌘K** (Ctrl+K on Windows and Linux) opens a palette that searches functions, the cells of the current notebook, your notebooks and every command. The chips at the top narrow the search to one of these. Start the query with `>` to search only commands, or `#` to search only cells. Choosing a function inserts it at the caret, and the panel on the right shows its documentation and an example to run.
+
+### Panes and layout
+
+- The sidebars hold four panes: **Notebooks**, **Outline** (the headings of the text cells, for jumping around), **Workspace** (every variable and function defined, with its value and the cell that defined it) and **Reference**.
+- Click a pane's header to fold it. Drag a pane by its header to reorder it or move it to the other sidebar, or use the pane's **⋯** menu.
+- **⌘B** folds the left sidebar to a strip of icons, and **⌘⌥B** (Ctrl+Alt+B) does the same for the right one. Click an icon in the strip to open that pane. Drag a sidebar's edge to resize it, and double-click the edge to reset its width.
+- **⌘\\** turns focus mode on and off, which hides both sidebars. The layout button in the header also has presets: *Study*, *Reference*, *Explore* and *Focus*. The layout is remembered.
+- On a narrow screen, the sidebars open as drawers over the notebook.
+
+### Cells
+
 - **Shift+Enter** runs a cell and moves to the next one. **Ctrl+Enter** runs it and stays. **Alt+Enter** runs it and inserts a new cell below.
+- **Escape** leaves the editor and selects the cell. Then **j** and **k** (or the arrow keys) move between cells, **a** and **b** insert a cell above or below, **m** and **t** turn a cell into a math or text cell, **Enter** edits it and **Shift+Enter** runs it.
+- **Math** cells hold code; **Text** cells hold simple Markdown, with math between `$...$` or `$$...$$`, written in the input language (`x^2/2`, `sqrt(x)`) or in LaTeX (`\frac{x^2}{2}`). The **+ Math**, **+ Text** and **+ Plot** buttons between cells insert a new one.
+- **Status.** The line under each cell says what happened: queued, running (with a timer and a **Stop** button), the time it took, an error, or why it re-ran (*Re-ran because a changed*). A cell you edited after running it has a dashed amber border until it runs again. A syntax error is underlined at its position.
+- **Reactive updates.** When you re-run a cell that assigns a variable, the cells that use that variable re-run too. Turn the **Reactive** switch off to stop this. The affected cells are then marked as out of date instead.
+- **Stop** ends a long computation by restarting the worker. The cells that ran before it are then replayed to restore your variables, and the stopped cell says so.
+- Click a result to see it as plain text. Hover over a result to copy it as text or LaTeX, or to get its numeric value with `N(...)` in a new cell.
+- Drag a plot to pan, scroll to zoom, and double-click to reset. Plots are resampled when you zoom. A plot can be saved as a PNG.
+- On a touch screen, a row of math keys appears above the keyboard.
+
+### Writing code
+
 - **Completion.** Suggestions appear as you type, or with **Tab** and **Ctrl+Space**. They cover every builtin, its aliases, and the functions and variables defined in the notebook, and they show the typed signature, description and an example of the selected function. A function name typed in full stays listed, so its documentation is still there until you type `(`. Tab accepts a suggestion. Enter does too, once you have moved through the list with the arrow keys.
-- **Signature help.** Inside a call, a tooltip shows the function's parameters with their types (`expr`, `symbol`, `integer`, `matrix`, …), highlights the one you are typing, and explains what that argument's type means. Help lists every argument type.
+- **Signature help.** Inside a call, a tooltip shows the function's parameters with their types (`expr`, `symbol`, `integer`, `matrix`, …), highlights the one you are typing, and explains what that argument's type means. The Reference pane lists every argument type.
 - **Hover and go to definition.** Hover over a name to see its documentation, or the line where you defined it. **⌘-click** (Ctrl-click on Windows and Linux) or **F12** jumps to the definition in effect, which is the last one above the cell. For a builtin, it opens the function's reference page. While ⌘ is held, names you can jump from are underlined.
-- **Reference manual.** **F1** opens the reference page of the function under the caret. Every function has a page in the style of a mathematical handbook: its forms, details on the definitions, conventions and branch cuts it uses, and examples grouped into basic examples, scope, applications, properties and relations, possible issues and neat examples. Formulas are typeset with MathML, examples show their recorded results and run in a new cell when clicked, and each topic has an overview page. `help(name)` prints a short entry in a cell, and `help()` lists all functions by topic.
-- **Reactive updates.** When you re-run a cell that assigns a variable, the cells that use that variable re-run too. You can turn this off with *Auto-update*.
-- **Stop** ends a long computation by restarting the worker. The cells that ran before it are then replayed to restore your variables.
-- Click a result to see it as plain text. Hover over a result to copy it as text or LaTeX.
-- Drag a plot to pan, scroll to zoom, and double-click to reset. Plots are resampled when you zoom.
-- **Examples** opens one of eleven example notebooks, which then runs: introductions to calculus, linear algebra, complex analysis, finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/), and **Undo** in the toast brings back your own notebook.
-- Text cells support simple Markdown, with math between `$...$` or `$$...$$`, written in the input language (`x^2/2`, `sqrt(x)`) or in LaTeX (`\frac{x^2}{2}`).
-- The notebook is saved in your browser as you type. **Share link** puts the whole notebook, compressed, into a URL. **Save** and **Open…** use `.json` files.
+- **Reference manual.** **F1** opens the reference page of the function under the caret in the Reference pane, which widens to show it. Every function has a page in the style of a mathematical handbook: its forms, details on the definitions, conventions and branch cuts it uses, and examples grouped into basic examples, scope, applications, properties and relations, possible issues and neat examples. Formulas are typeset with MathML, examples show their recorded results and run in a new cell when clicked, and each topic has an overview page. Without a page open, the pane lists every function with a search box, and its *At the caret* card follows the function you are typing. `help(name)` prints a short entry in a cell, and `help()` lists all functions by topic.
+
+### Examples
+
+**All notebooks** (and the ⌘K palette) has twelve example notebooks, each of which opens as a notebook of its own and runs: a short tour, then introductions to calculus, linear algebra, complex analysis, finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). Opening an example again returns to the notebook it made. A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/).
 
 ## The language
 
@@ -117,9 +145,9 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |
 | Other | `latex` `text` `clear` `help` |
 
-Every function has a short entry in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the index of the **Help** panel, `help(name)` and the REPL's `??name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
+Every function has a short entry in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the index of the notebook's **Reference** pane, `help(name)` and the REPL's `??name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
 
-The reference manual is in [`web/reference/`](web/reference/), one Markdown file per topic, with a page for each function: about 200 pages and 1300 examples. The notebook's Help panel shows it, and the REPL's `?name` prints a page as plain text. Each example block records the inputs and the outputs the kernel gave, and `node scripts/reference.mjs` runs them again and reports any output that changed, so the manual cannot drift from the kernel (`--update` records the new outputs).
+The reference manual is in [`web/reference/`](web/reference/), one Markdown file per topic, with a page for each function: about 200 pages and 1300 examples. The notebook's Reference pane shows it, and the REPL's `?name` prints a page as plain text. Each example block records the inputs and the outputs the kernel gave, and `node scripts/reference.mjs` runs them again and reports any output that changed, so the manual cannot drift from the kernel (`--update` records the new outputs).
 
 ## How it works
 

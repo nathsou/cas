@@ -39,12 +39,14 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   const eig = await p.$$eval('.cell.code', cs => { const c = cs.find(c => c.querySelector('textarea').value === 'eigenvals(M)'); return c.querySelector('.as-text').textContent; });
   assert(eig === '[6, 4]', 'dependent cell re-ran: ' + eig);
   // Hover documentation and go to definition, on `eigenvals(M)`.
-  const tokenCenter = (src, name) => p.evaluate(([src, name]) => {
+  // Waits for smooth scrolling (go to definition) to end before measuring.
+  const settle = () => p.waitForFunction(() => new Promise((r) => { const y = scrollY; requestAnimationFrame(() => requestAnimationFrame(() => r(scrollY === y))); }));
+  const tokenCenter = async (src, name) => (await settle(), p.evaluate(([src, name]) => {
     const cell = [...document.querySelectorAll('.cell.code')].find(c => c.querySelector('textarea').value === src);
     const span = [...cell.querySelectorAll('.hl span')].find(s => s.textContent === name);
     const r = span.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  }, [src, name]);
+  }, [src, name]));
   let pt = await tokenCenter('eigenvals(M)', 'eigenvals');
   await p.mouse.move(pt.x, pt.y);
   await p.waitForSelector('.hovertip');
@@ -101,8 +103,11 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p.waitForFunction(() => document.querySelector('#help-body .ref-crumb')?.textContent === 'Guide');
   const topic = await p.$eval('#help-body .ref-title', d => d.textContent);
   assert(topic === 'Linear algebra', 'topic overview: ' + topic);
-  await p.click('#help-close');
+  const refW = await p.$eval('#sidebar-right', s => [s.getBoundingClientRect().width, !!s.querySelector('.help.ref-page'), innerWidth]);
+  assert(refW[0] >= 400, 'a reference page widens its sidebar: ' + refW);
   await p.fill('#help-filter', '');
+  await p.click('#help-close');
+  assert(!(await p.$('body.help-open')), 'the close button folds the reference');
   // New cell at end with completion and error.
   const last = (await p.$$('.cell.code')).pop();
   await (await last.$('textarea')).click();
@@ -208,37 +213,100 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   await p2.waitForSelector('.cell');
   const n1 = await p.$$eval('.cell', c => c.length), n2 = await p2.$$eval('.cell', c => c.length);
   assert(n1 === n2, `shared notebook has ${n2} cells (expected ${n1})`);
-  // Examples menu: open a notebook, which runs; its text cells show LaTeX.
-  await p.click('#examples');
-  const exItems = await p.$$eval('#examples-menu .menu-item', l => l.map(x => x.dataset.id));
-  assert(exItems.length >= 10 && exItems.includes('pi-algorithms'), 'examples menu: ' + exItems.join(', '));
-  await p.click('#examples-menu .menu-item[data-id="calculus"]');
-  await p.waitForFunction(() => location.hash === '#example=calculus' && document.querySelectorAll('.cell.code .out').length > 20, null, { timeout: 30000 });
+  await p2.close();
+  // Command palette: functions, then a command.
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Control+k');
+  await p.waitForSelector('.palette-overlay:not([hidden])');
+  await p.keyboard.type('eigenv');
+  const first = await p.$eval('.palette-item.active .pi-label', e => e.textContent);
+  assert(first.startsWith('eigenvals'), 'palette finds functions: ' + first);
+  const tabsBefore = await p.$$eval('.tab', t => t.length);
+  await p.fill('.palette-input', '>new notebook');
+  await p.keyboard.press('Enter');
+  await p.waitForFunction((n) => document.querySelectorAll('.tab').length === n + 1, tabsBefore);
+  assert(await p.$eval('#nb-title', t => t.value) === 'Untitled', 'new notebook from the palette');
+  // Rename, and each notebook has its own kernel.
+  await p.fill('#nb-title', 'Scratch');
+  assert(await p.$eval('.tab.active .tab-name', t => t.textContent) === 'Scratch', 'renamed in the tab');
+  await (await p.$('.cell.code textarea')).click();
+  await p.keyboard.type('[a, M]');
+  await p.keyboard.press('Control+Enter');
+  await idle();
+  const own = await p.$eval('.cell.code .as-text', e => e.textContent);
+  assert(own === '[a, M]', 'a new notebook has fresh variables: ' + own);
+  await p.keyboard.press('End');
+  await p.keyboard.press('Enter');
+  await p.keyboard.type('q = 7');
+  await p.keyboard.press('Control+Enter');
+  await idle();
+  await p.waitForFunction(() => [...document.querySelectorAll('.ws-name')].some(n => n.textContent === 'q'));
+  assert(true, 'the workspace pane lists q');
+  // Back to the first notebook, whose variables are still there.
+  await p.click('.tab:first-child .tab-btn');
+  const back = await p.$$eval('.cell', c => c.length);
+  assert(back === n1, `switching back shows the first notebook (${back} cells)`);
+  // Library view.
+  await p.click('#library-open');
+  const cards = await p.$$eval('.lib-card:not(.lib-blank)', c => c.map(x => x.querySelector('.lib-title').textContent));
+  assert(cards.includes('Scratch') && cards.length >= 3, 'library lists the notebooks: ' + cards.join(', '));
+  await p.click('.tab:first-child .tab-btn');
+  assert(await p.$eval('#library', l => l.hidden), 'a tab leaves the library');
+  // Panes: hide and show a sidebar, move a pane, fold one.
+  await p.keyboard.press('Escape');
+  await p.keyboard.press('Control+b');
+  assert(await p.$eval('#sidebar-left', s => s.hidden) && !(await p.$eval('#strip-left', s => s.hidden)), 'Ctrl+B folds the left sidebar to a strip');
+  await p.click('#strip-left .strip-open');
+  assert(!(await p.$eval('#sidebar-left', s => s.hidden)), 'the strip opens it again');
+  await p.hover('[data-pane="workspace"] .pane-head');
+  await p.click('[data-pane="workspace"] .pane-menu');
+  await p.click('.menu button:has-text("Move to the right sidebar")');
+  assert(!!(await p.$('#sidebar-right [data-pane="workspace"]')), 'a pane moves to the other sidebar');
+  await p.click('[data-pane="outline"] .pane-toggle');
+  assert(await p.$eval('[data-pane="outline"]', s => s.classList.contains('folded')), 'a pane folds');
+  await p.evaluate(() => localStorage.removeItem('cas-layout-v1'));
+  // Close the extra tab.
+  const nTabs = await p.$$eval('.tab', t => t.length);
+  await p.click('.tab:last-child .tab-close');
+  assert(await p.$$eval('.tab', t => t.length) === nTabs - 1, 'a tab closes');
+  // Examples: one opens as a new notebook and runs; its text cells show LaTeX.
+  await p.click('#library-open');
+  const exItems = await p.$$eval('.lib-example', l => l.map(x => x.dataset.id));
+  assert(exItems.length >= 12 && exItems.includes('pi-algorithms'), 'examples in the library: ' + exItems.join(', '));
+  const tabsEx = await p.$$eval('.tab', t => t.length);
+  await p.click('.lib-example[data-id="calculus"]');
+  await p.waitForFunction((n) => document.querySelectorAll('.tab').length === n + 1 && document.querySelectorAll('.cell.code .out').length > 20, tabsEx, { timeout: 30000 });
   await idle();
   const ex = await p.evaluate(() => ({
+    title: document.querySelector('#nb-title').value,
     errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
     outputs: document.querySelectorAll('.cell.code .out').length,
     math: document.querySelectorAll('.cell.text .rendered math').length,
     fracs: document.querySelectorAll('.cell.text .rendered math mfrac').length,
     raw: [...document.querySelectorAll('.cell.text .rendered code')].map(c => c.textContent).filter(t => t.includes('\\')),
   }));
-  assert(ex.errors.length === 0 && ex.outputs > 20, `calculus example ran: ${ex.outputs} outputs, errors ${JSON.stringify(ex.errors)}`);
+  assert(ex.title === 'Calculus' && ex.errors.length === 0 && ex.outputs > 20, `calculus example ran in "${ex.title}": ${ex.outputs} outputs, errors ${JSON.stringify(ex.errors)}`);
   assert(ex.math > 10 && ex.fracs > 0 && ex.raw.length === 0, `LaTeX in text cells: ${ex.math} formulas, ${ex.fracs} fractions, unrendered ${JSON.stringify(ex.raw)}`);
-  await p.click('.toast button');
-  await p.waitForFunction(() => location.hash === '' && [...document.querySelectorAll('.cell.code textarea')].some(t => t.value === 'M'));
-  assert(true, 'undo brings back the previous notebook');
+  // Opening it again returns to the same notebook.
+  await p.click('#library-open');
+  await p.click('.lib-example[data-id="calculus"]');
+  assert(await p.$$eval('.tab', t => t.length) === tabsEx + 1 && await p.$eval('#nb-title', t => t.value) === 'Calculus', 'an example opened twice is one notebook');
+  await p.click('.tab.active .tab-close');
   const p3 = await ctx.newPage();
   p3.on('pageerror', e => logs.push('pageerror: ' + e.message));
   await p3.goto(BASE + (KERNEL ? '?kernel=' + KERNEL : '') + '#example=dynamics');
   await p3.waitForFunction(() => document.querySelectorAll('.out-plot').length > 5, null, { timeout: 60000 });
   await p3.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle' && ![...document.querySelectorAll('.cell.code')].some(c => ['queued','running'].includes(c.dataset.status)), null, { timeout: 60000 });
   const dyn = await p3.evaluate(() => ({
+    title: document.querySelector('#nb-title').value,
+    hash: location.hash,
     errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
     plots: document.querySelectorAll('.out-plot canvas').length,
     outputs: document.querySelectorAll('.cell.code .out').length,
   }));
-  assert(dyn.errors.length === 0 && dyn.plots > 5, `#example=dynamics link loads and runs: ${dyn.outputs} outputs, ${dyn.plots} plots, errors ${JSON.stringify(dyn.errors)}`);
+  assert(dyn.title === 'Iteration and chaos' && dyn.hash === '' && dyn.errors.length === 0 && dyn.plots > 5, `#example=dynamics link loads and runs: ${JSON.stringify(dyn)}`);
   await p3.screenshot({ path: path.join(require('node:os').tmpdir(), 'cas-example.png') });
+  await p3.close();
   assert(logs.length === 0, 'no console errors' + (logs.length ? ': ' + logs.join('; ') : ''));
   await b.close();
   server.kill();

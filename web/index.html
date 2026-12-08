@@ -5,46 +5,77 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CAS notebook</title>
   <meta name="description" content="A computer algebra system written in MoonBit, running in the browser.">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%232a6fdb'/%3E%3Ctext x='16' y='23' font-size='20' text-anchor='middle' fill='white' font-family='serif' font-style='italic'%3E%E2%88%AB%3C/text%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314171c'/%3E%3Ctext x='16' y='21' font-size='11' font-weight='800' text-anchor='middle' fill='white' font-family='system-ui, sans-serif'%3ECAS%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
   <script type="module" src="app.js"></script>
 </head>
 <body>
-  <header class="bar">
-    <div class="brand"><span class="logo">∫</span> CAS <span class="sub">notebook</span></div>
-    <nav class="actions" aria-label="Notebook">
-      <button id="run-all" title="Restart the kernel and run every cell">▶▶ Run all</button>
-      <button id="stop" title="Stop the running computation" disabled>■ Stop</button>
-      <button id="restart" title="Clear all variables and functions">↺ Restart</button>
-      <button id="clear" title="Remove all outputs">Clear outputs</button>
-      <span class="sep"></span>
-      <span class="menu-wrap">
-        <button id="examples" title="Open an example notebook" aria-haspopup="menu" aria-expanded="false" aria-controls="examples-menu">Examples ▾</button>
-        <div id="examples-menu" class="menu" role="menu" hidden></div>
-      </span>
-      <button id="new" title="Start an empty notebook">New</button>
-      <button id="upload" title="Open a notebook file">Open…</button>
-      <button id="download" title="Save the notebook as a file">Save</button>
-      <button id="share" title="Copy a link containing the whole notebook">Share link</button>
-      <span class="sep"></span>
-      <label class="toggle" title="When a cell changes a variable, re-run the cells that use it"><input type="checkbox" id="auto-deps" checked> Auto-update</label>
-      <button id="theme" title="Light or dark theme" aria-label="Toggle theme">☾</button>
-      <button id="help" title="Functions and keyboard shortcuts">Help</button>
+  <div class="top" id="top">
+    <header class="bar">
+      <div class="bar-left">
+        <span class="wordmark" aria-label="CAS">CAS</span>
+        <span class="bar-sep" aria-hidden="true"></span>
+        <input id="nb-title" class="nb-title" aria-label="Notebook title" spellcheck="false" autocomplete="off">
+        <span id="save-state" class="chip" aria-live="polite"></span>
+      </div>
+      <button id="palette-open" class="search" type="button" title="Search functions, cells, notebooks and commands">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <span class="search-label">Search functions, cells, commands</span>
+        <kbd id="palette-kbd">Ctrl K</kbd>
+      </button>
+      <div class="bar-right">
+        <span id="status" class="status" data-state="loading" role="status">Loading kernel</span>
+        <label class="switch" title="When a cell changes a variable, re-run the cells that use it">
+          <input type="checkbox" id="auto-deps" checked>
+          <span class="track" aria-hidden="true"></span>
+          <span class="switch-label">Reactive</span>
+        </label>
+        <button id="run-all" class="btn primary" title="Restart the kernel and run every cell">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 4l14 8-14 8z"/></svg><span>Run all</span>
+        </button>
+        <button id="stop" class="btn danger" title="Stop the running computation" disabled hidden>
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg><span>Stop</span>
+        </button>
+        <button id="share" class="btn hide-narrow" title="Copy a link containing the whole notebook">Share</button>
+        <button id="layout-btn" class="btn icon" aria-label="Layout" title="Layout" aria-haspopup="menu" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg>
+        </button>
+        <button id="more-btn" class="btn icon" aria-label="More actions" title="More actions" aria-haspopup="menu" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+        </button>
+      </div>
+    </header>
+    <nav class="tabs" aria-label="Open notebooks">
+      <div id="tab-list" class="tab-list" role="tablist" aria-label="Open notebooks"></div>
+      <button id="tab-new" class="tab-new icon" aria-label="New notebook" title="New notebook (Alt+N)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+      <button id="library-open" class="tabs-all">All notebooks</button>
     </nav>
-    <span id="status" class="status" data-state="loading" role="status">loading</span>
-  </header>
+  </div>
 
-  <main id="notebook" aria-label="Notebook cells"></main>
+  <div class="workspace">
+    <nav id="strip-left" class="strip left" aria-label="Left sidebar panes" hidden></nav>
+    <aside id="sidebar-left" class="sidebar left" aria-label="Left sidebar" hidden>
+      <div class="sidebar-head"><button class="sidebar-collapse icon" aria-label="Hide the left sidebar" title="Hide the sidebar (Ctrl+B)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M16 10l-2 2 2 2"/></svg></button></div>
+      <div class="panes"></div>
+      <div class="resizer" title="Drag to resize; double-click to reset" aria-hidden="true"></div>
+    </aside>
 
-  <aside id="help-panel" aria-label="Help">
-    <div class="help-head">
-      <input id="help-filter" type="search" placeholder="Search functions…" aria-label="Search functions">
-      <button id="help-close" aria-label="Close help">✕</button>
-    </div>
-    <p class="help-note">Click a function for its reference page, and an example to run it in a new cell. In the editor, F1 opens the page of the function under the caret.</p>
-    <div id="help-body"></div>
-  </aside>
+    <main id="main">
+      <div id="notebook" aria-label="Notebook cells"></div>
+      <section id="library" aria-labelledby="library-title" hidden></section>
+    </main>
 
+    <aside id="sidebar-right" class="sidebar right" aria-label="Right sidebar" hidden>
+      <div class="sidebar-head"><button class="sidebar-collapse icon" aria-label="Hide the right sidebar" title="Hide the sidebar (Ctrl+Alt+B)"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M8 10l2 2-2 2"/></svg></button></div>
+      <div class="panes"></div>
+      <div class="resizer" title="Drag to resize; double-click to reset" aria-hidden="true"></div>
+    </aside>
+    <nav id="strip-right" class="strip right" aria-label="Right sidebar panes" hidden></nav>
+  </div>
+
+  <div id="mathkeys" class="mathkeys" hidden aria-label="Math keys"></div>
   <div id="toasts" aria-live="polite"></div>
   <noscript>This notebook needs JavaScript.</noscript>
 </body>
