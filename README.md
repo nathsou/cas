@@ -162,6 +162,8 @@ The body of a generator runs inside the loop that goes through it: each `yield` 
 
 Statements are compiled like the rest: the variables a body assigns get slots in the function's frame, so a `for` loop over a range runs 1.5 to 2 times as fast as the same loop written as tail recursion.
 
+Loops that only compute with numbers run faster still. When a `for` over a range, a `while` or a comprehension uses only `+`, `-`, `*`, `/`, `^`, comparisons, `mod`, `abs`, `floor`, `ceil`, `max`, `min` and the elementary functions (`sin`, `exp`, `log`, `sqrt` and so on), and its variables hold integers, floats or booleans when it starts, it runs on unboxed machine numbers, 4 to 15 times as fast as on exact values. Nothing changes in the results: integers stay exact as long as they are below 2^53, and as soon as a step would leave that typed path (an integer grows past 2^53, a division leaves a fraction, `sqrt` of a negative number, a symbol, a call to your own function), the step is undone and the loop goes on in the general evaluator from there. Loops typed at the top level of a cell run the same way.
+
 Pipes and method calls avoid nested parentheses. `x |> f(a)` and `x.f(a)` are both `f(x, a)`. `_` puts the value elsewhere: `pi |> N(_, 50)`. A line that starts with `|>` or `.f` continues the one before it. `map`, `select`, `fold`, `nest` and `while` also accept the data first.
 
 ```
@@ -269,6 +271,22 @@ What made the difference:
   | `fib(22)`, naive recursion | 18 / 14 | 14 / 10 |
   | float loop, `acc + sin(x n)` 20 000 times | 30 / 29 | 15 / 8 |
   | `map(scale(3), range(20000))`, a closure | 22 / 15 | 16 / 10 |
+- The tree the evaluator walks names its operators with an enumeration instead of strings, adds and compares small integers without going through the general arithmetic, caches at each call site what the name it calls resolves to (your function, a builtin or a fast numeric builtin) until a definition changes, and runs loops without setting up a handler for `break` and `continue` when the body has none. Loops of numbers run on unboxed machine numbers (see [Programming](#programming)). Medians in ms, JavaScript / WebAssembly, before and after:
+
+  | Workload | Before | After |
+  | --- | ---: | ---: |
+  | `for k in 1..200000 { s += k }` in a function | 20 / 17 | 4.5 / 2.9 |
+  | nested loops, 400 × 400 | 24 / 16 | 3.7 / 2.1 |
+  | Collatz lengths up to 3000, `while` and `if` | 181 / 97 | 17 / 19 |
+  | float loop, `acc + sin(1.5 k)` 50 000 times | 30 / 9.4 | 3.6 / 2.2 |
+  | Newton square roots, 20 000 × 6 steps | 37 / 19 | 9.5 / 4.4 |
+  | `[k^2 + 1 for k in 1..100000 if mod(k, 3) != 0]` | 76 / 44 | 19 / 14 |
+  | `for k in 1..200000 { s += k }` at the top level | 39 / 42 | 6.9 / 2.9 |
+  | tail-recursive loop, 200 000 steps | 65 / 49 | 38 / 18 |
+  | `fib(23)`, naive recursion | 25 / 17 | 20 / 14 |
+  | harmonic sum of 400 exact fractions | 10 / 12 | 10 / 12 |
+
+  Recursion and exact arithmetic stay on the general path, so they gain only from the cheaper calls.
 - `digits` converts in large chunks, and small-integer helpers avoid `Int64`, which JavaScript emulates with `BigInt`.
 
 ## Tests
@@ -278,7 +296,7 @@ moon test                         # unit tests of each MoonBit package (JavaScri
 ```
 
 ```bash
-node scripts/e2e.mjs              # 260+ end-to-end checks of the compiled kernel
+node scripts/e2e.mjs              # 500 end-to-end checks of the compiled kernel
 ```
 
 ```bash

@@ -42,6 +42,12 @@ pub struct Session {
   mut yield_to : Handler?
   mut gen_start : Bool
   mut gen_count : Int
+  // Changes whenever what a name means as a function may change (a
+  // definition, or a variable that holds a function), so that compiled
+  // calls can keep what their name resolved to (see fast.mbt).
+  mut defs_version : Int
+  // Loops at top level, compiled for typed runs (see typed.mbt).
+  top_loops : Map[Ast, TopLoop]
 }
 
 ///|
@@ -83,13 +89,17 @@ pub fn Session::new() -> Session {
     yield_to: None,
     gen_start: false,
     gen_count: 0,
+    defs_version: 0,
+    top_loops: Map([]),
   }
 }
 
 ///|
 pub fn Session::reset(self : Session) -> Unit {
   self.vars.clear()
+  self.top_loops.clear()
   self.funcs.clear()
+  self.defs_version += 1
   self.lambda_ids.clear()
   self.lambdas.clear()
   self.compiled.clear()
@@ -226,6 +236,7 @@ fn Session::run_stmt_kind(self : Session, st : Stmt) -> Outcome raise EvalError 
       let v = settle(self.eval(rhs, self.top_env))
       self.vars[name] = v
       self.funcs.remove(name)
+      self.defs_version += 1
       Assigned(name, v)
     }
     FnDef(name, params, body) => {
@@ -233,6 +244,7 @@ fn Session::run_stmt_kind(self : Session, st : Stmt) -> Outcome raise EvalError 
         raise EvalError("if cannot be redefined")
       }
       self.funcs[name] = (params, body)
+      self.defs_version += 1
       self.compiled[name] = compile_fn(params, [], body)
       self.vars.remove(name)
       // A body with loops or statements is not shown.
@@ -362,6 +374,31 @@ fn Session::eval_other(
     }
     AFor(vars, iter, body) => {
       self.no_loops_in_display()
+      // At top level, a loop through a range runs typed as long as it can.
+      if physical_equal(env, self.top_env) &&
+        vars.length() == 1 &&
+        iter is ACall("range", args) &&
+        args.length() >= 1 &&
+        args.length() <= 3 &&
+        !self.funcs.contains("range") &&
+        !env.contains("range") {
+        let vals = self.eval_args(args, env)
+        match range_bounds(vals) {
+          Some((lo, hi, st)) =>
+            if self.top_typed_for(ast, vars[0], lo, hi, st, env) is Some(from) {
+              count_range(from, hi, st, x => {
+                env[vars[0]] = x
+                loop_body(() => self.loop_stmt(body, env))
+              })
+            }
+          None =>
+            self.each_value(self.apply(Sym("range"), vals), x => {
+              env[vars[0]] = x
+              loop_body(() => self.loop_stmt(body, env))
+            })
+        }
+        return Str("")
+      }
       self.each(iter, env, x => {
         bind_vars(vars, x, env)
         loop_body(() => self.loop_stmt(body, env))
@@ -371,6 +408,12 @@ fn Session::eval_other(
     AWhile(cond, body) => {
       self.no_loops_in_display()
       let mut steps = 0
+      if physical_equal(env, self.top_env) {
+        match self.top_typed_while(ast, env) {
+          Some(done) => steps = done
+          None => return Str("")
+        }
+      }
       while condition(self.eval(cond, env), "while") {
         self.count_step(steps)
         steps += 1
@@ -464,6 +507,12 @@ fn Session::disown(self : Session, name : String) -> Unit {
 }
 
 ///|
+/// Whether a variable's value may make its name callable (see `callee`).
+fn may_call(v : Expr) -> Bool {
+  v is (Fn("Lambda", _) | Sym(_))
+}
+
+///|
 /// Sets a variable: in the scope `env`, or, at top level (in the body of a
 /// loop or if), the session's variable.
 fn Session::assign(
@@ -477,6 +526,12 @@ fn Session::assign(
       raise EvalError("cannot assign to the constant '\{name}'")
     }
     let v = settle(v)
+    // A variable that held or now holds a function changes calls.
+    if self.funcs.contains(name) ||
+      may_call(v) ||
+      (self.vars.get(name) is Some(old) && may_call(old)) {
+      self.defs_version += 1
+    }
     self.vars[name] = v
     self.funcs.remove(name)
     self.compiled.remove(name)
@@ -1037,6 +1092,8 @@ priv enum Tail {
   Done(Expr)
   CallFn(String, Array[Expr])
   CallLambda(Expr, Array[Expr])
+  // A function you defined, resolved by a call site (see fast.mbt).
+  CallCompiled(CompiledFn, Array[Expr])
 }
 
 ///|
@@ -1121,14 +1178,55 @@ fn Session::invoke(
       "maximum recursion depth (\{max_depth}) exceeded in '\{fname}'; a function whose recursive call is its last step (a tail call) has no limit, and fold, nest and while loop without recursion",
     )
   }
+  let first = match lam {
+    None => CallFn(fname, vals)
+    Some(f) => CallLambda(f, vals)
+  }
+  self.run_calls(fname, first)
+}
+
+///|
+/// A function you defined, already compiled, on evaluated arguments.
+fn Session::call_compiled(
+  self : Session,
+  fname : String,
+  cf : CompiledFn,
+  vals : Array[Expr],
+) -> Expr raise EvalError {
+  if self.depth >= max_depth {
+    raise EvalError(
+      "maximum recursion depth (\{max_depth}) exceeded in '\{fname}'; a function whose recursive call is its last step (a tail call) has no limit, and fold, nest and while loop without recursion",
+    )
+  }
+  check_arity(fname, cf, vals)
+  self.run_calls(fname, CallCompiled(cf, vals))
+}
+
+///|
+fn check_arity(
+  fname : String,
+  cf : CompiledFn,
+  vals : Array[Expr],
+) -> Unit raise EvalError {
+  if cf.nparams != vals.length() {
+    raise EvalError(
+      "\{fname} expects \{cf.nparams} argument(s), got \{vals.length()}",
+    )
+  }
+}
+
+///|
+/// Runs a call and the calls in tail position it leads to, in a loop.
+fn Session::run_calls(
+  self : Session,
+  fname : String,
+  first : Tail,
+) -> Expr raise EvalError {
   self.depth += 1
   defer {
     self.depth -= 1
   }
-  let mut next = match lam {
-    None => CallFn(fname, vals)
-    Some(f) => CallLambda(f, vals)
-  }
+  let mut next = first
   let mut steps = 0
   for ;; {
     next = self.step(next)
@@ -1172,6 +1270,7 @@ fn Session::step(self : Session, call : Tail) -> Tail raise EvalError {
       }
       self.run_body(cf, frame_for(vals, cf))
     }
+    CallCompiled(cf, vals) => self.run_body(cf, frame_for(vals, cf))
     CallLambda(Sym(fname), vals) => CallFn(fname, vals)
     CallLambda(f, vals) =>
       match self.closure_of(f, vals) {

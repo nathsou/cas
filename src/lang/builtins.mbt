@@ -360,6 +360,7 @@ fn Session::lazy_builtin(
         }
         self.vars.remove(n)
         self.funcs.remove(n)
+        self.defs_version += 1
         names.push(Sym(n))
       }
       Some(Fn("Cleared", names))

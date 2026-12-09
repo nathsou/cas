@@ -14,7 +14,7 @@ priv enum Code {
   KConst(Expr)
   KSlot(Int32)
   KGlobal(String)
-  KBin(String, Code, Code)
+  KBin(Op, Code, Code)
   KNeg(Code)
   KList(Array[Code])
   KIndex(Code, Code)
@@ -22,7 +22,7 @@ priv enum Code {
   KIf(Code, Code, Code?)
   // A call by name: a function you defined, a lambda in a variable, or a
   // builtin, whichever the name means when the call runs.
-  KCall(String, Array[Code])
+  KCall(String, Array[Code], Site)
   // A call through a parameter that holds a function: f(acc, x).
   KCallSlot(Int32, String, Array[Code])
   // A block with its own scope: the slots of its variables, set from the
@@ -38,9 +38,11 @@ priv enum Code {
   // A variable that is appended to: reading it gives up its ownership.
   KRead(Int32, Int32)
   KUnpack(Array[Int32], Code)
-  KFor(Array[Int32], Iter, Code)
-  KWhile(Code, Code)
-  KComp(Array[KClause], Code, Bool)
+  // The variables, what they go through, the body, whether it has a break
+  // or continue, and what typed.mbt found about it.
+  KFor(Array[Int32], Iter, Code, Bool, LoopInfo)
+  KWhile(Code, Code, Bool, LoopInfo)
+  KComp(Array[KClause], Code, Bool, LoopInfo)
   KBreak
   KContinue
   KReturn(Code)
@@ -287,7 +289,7 @@ fn compile_code(
             None => KGlobal(name)
           }
       }
-    ABin(op, a, b) => KBin(op, go(a), go(b))
+    ABin(op, a, b) => KBin(op_of(op), go(a), go(b))
     ANeg(a) => KNeg(go(a))
     AList(xs) => KList(xs.map(go))
     AIndex(a, i) => KIndex(go(a), go(i))
@@ -311,7 +313,7 @@ fn compile_code(
             slot_of(slots, v) is Some(_)) {
             kast(ast, slots, next)
           } else {
-            KCall(name, args.map(go))
+            KCall(name, args.map(go), new_site())
           }
       }
     ALambda(_, _) => kast(ast, slots, next)
@@ -344,11 +346,22 @@ fn compile_code(
     AFor(vars, iter, body) => {
       let it = compile_iter(iter, slots, next)
       let vs = vars.map(v => slot_for(slots, v, next))
-      KFor(vs, it, compile_stmt(body, slots, next, true))
+      KFor(
+        vs,
+        it,
+        compile_stmt(body, slots, next, true),
+        has_jump(body),
+        new_loop_info(),
+      )
     }
     AWhile(c, body) => {
       let cc = go(c)
-      KWhile(cc, compile_stmt(body, slots, next, true))
+      KWhile(
+        cc,
+        compile_stmt(body, slots, next, true),
+        has_jump(body),
+        new_loop_info(),
+      )
     }
     AComp(body, clauses, set) => {
       // The variables of a comprehension are its own.
@@ -370,7 +383,7 @@ fn compile_code(
           CIf(c) => out.push(KCIf(compile_code(c, scope, next)))
         }
       }
-      KComp(out, compile_code(body, scope, next), set)
+      KComp(out, compile_code(body, scope, next), set, new_loop_info())
     }
     ABreak => KBreak
     AContinue => KContinue
@@ -460,6 +473,21 @@ fn assigned_names(stmts : Array[Ast]) -> Array[String] {
 }
 
 ///|
+/// A loop at top level compiled on slots for `names`, for a typed run
+/// only: the code and the size of its frame.
+fn compile_loop(names : Array[String], ast : Ast) -> (Code, Int) {
+  let scope = names.mapi((i, n) => (n, i))
+  let next : Ctx = {
+    val: names.length(),
+    appended: [],
+    owner: Map([]),
+    discard: true,
+  }
+  let code = compile_code(ast, scope, next)
+  (code, next.val)
+}
+
+///|
 fn Session::global(self : Session, name : String) -> Expr {
   if !self.owned.is_empty() {
     self.disown(name)
@@ -498,14 +526,10 @@ fn Session::exec(
     KGlobal(name) => self.global(name)
     KBin(op, a, b) => {
       let x = self.exec(a, frame, f)
-      binop(op, x, self.exec(b, frame, f))
+      arith(op, x, self.exec(b, frame, f))
     }
-    KCall(name, args) => self.exec_call(name, args, frame, f)
-    KIf(c, a, b) =>
-      match self.exec_branch(c, a, b, frame, f) {
-        Ok(branch) => self.exec(branch, frame, f)
-        Err(v) => v
-      }
+    KCall(name, args, site) => self.exec_call(name, args, site, frame, f)
+    KIf(c, a, b) => self.exec(self.branch(c, a, b, frame, f), frame, f)
     _ => self.exec_other(code, frame, f)
   }
 }
@@ -558,28 +582,55 @@ fn Session::exec_other(
       frame[i] = v
       v
     }
-    KFor(vs, it, body) => {
+    KFor(vs, it, body, jumps, info) => {
       self.no_loops_in_display()
-      self.exec_each(it, frame, f, x => {
-        bind_slots(vs, x, frame)
-        loop_body(() => self.exec(body, frame, f))
-      })
+      self.exec_for(vs, it, body, jumps, info, frame, f)
       Str("")
     }
-    KWhile(c, body) => {
+    KWhile(c, body, jumps, info) => {
       self.no_loops_in_display()
-      let mut steps = 0
-      while condition(self.exec(c, frame, f), "while") {
+      // Typed as long as it can be, then in general from where it stopped.
+      guard self.typed_while(info, c, body, frame) is Some(done) else {
+        return Str("")
+      }
+      let mut steps = done
+      while condition(self.cond(c, frame, f), "while") {
         self.count_step(steps)
         steps += 1
-        if !loop_body(() => self.exec(body, frame, f)) {
+        if !self.pass(body, jumps, frame, f) {
           break
         }
       }
       Str("")
     }
-    KComp(clauses, body, set) => {
+    KComp(clauses, body, set, info) => {
       let out : Array[Expr] = []
+      // A first clause through a range: counted, typed as long as it can
+      // be, then in general from where it stopped.
+      if clauses[0] is KCFor([v], IRange(args)) && !self.funcs.contains("range") {
+        let vals = self.exec_args(args, frame, f)
+        match range_bounds(vals) {
+          Some((lo, hi, st)) => {
+            let mut i = match
+              self.typed_comp(info, v, lo, hi, st, clauses, body, frame, out) {
+              Some(from) => from
+              None => return self.comp_value(out, set)
+            }
+            while (st > 0 && i <= hi) || (st < 0 && i >= hi) {
+              frame[v] = Expr::int(i)
+              self.exec_comp(clauses, 1, body, frame, f, out)
+              i += st
+            }
+          }
+          None =>
+            self.each_value(self.apply(Sym("range"), vals), x => {
+              frame[v] = x
+              self.exec_comp(clauses, 1, body, frame, f, out)
+              true
+            })
+        }
+        return self.comp_value(out, set)
+      }
       self.exec_comp(clauses, 0, body, frame, f, out)
       self.comp_value(out, set)
     }
@@ -728,7 +779,7 @@ fn Session::exec_comp(
         true
       })
     KCIf(c) =>
-      if condition(self.exec(c, frame, f), "if") {
+      if condition(self.cond(c, frame, f), "if") {
         self.exec_comp(clauses, k + 1, body, frame, f, out)
       }
   }
@@ -762,22 +813,48 @@ fn frame_for(vals : Array[Expr], f : CompiledFn) -> Array[Expr] {
 }
 
 ///|
-/// The branch an if takes (Ok), or its value when there is none (Err).
-fn Session::exec_branch(
+/// The value of a condition: true or false directly when it compares
+/// plain numbers with ==, which otherwise makes an equation.
+fn Session::cond(
+  self : Session,
+  c : Code,
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Expr raise EvalError {
+  match c {
+    KBin(OEq, a, b) => {
+      let x = self.exec(a, frame, f)
+      let y = self.exec(b, frame, f)
+      match num_eq(x, y) {
+        Some(t) => truth_value(t)
+        None => binop("=", x, y)
+      }
+    }
+    _ => self.exec(c, frame, f)
+  }
+}
+
+///|
+let no_else : Code = KConst(Str(""))
+
+///|
+/// The branch an if takes; when the condition is neither true nor false
+/// while a function is shown, the if itself as a constant.
+fn Session::branch(
   self : Session,
   c : Code,
   a : Code,
   b : Code?,
   frame : Array[Expr],
   f : CompiledFn,
-) -> Result[Code, Expr] raise EvalError {
-  let cv = self.exec(c, frame, f)
+) -> Code raise EvalError {
+  let cv = self.cond(c, frame, f)
   match bool_of(cv) {
-    Some(true) => Ok(a)
+    Some(true) => a
     Some(false) =>
       match b {
-        Some(b) => Ok(b)
-        None => Err(Str(""))
+        Some(b) => b
+        None => no_else
       }
     None =>
       if self.quote_user {
@@ -785,11 +862,60 @@ fn Session::exec_branch(
         if b is Some(b) {
           rest.push(self.exec(b, frame, f))
         }
-        Err(Fn("if", [cv, ..rest]))
+        KConst(Fn("if", [cv, ..rest]))
       } else {
         raise EvalError("if: cannot decide the condition \{@expr.to_text(cv)}")
       }
   }
+}
+
+///|
+/// A for loop. A range with one variable is counted in place.
+fn Session::exec_for(
+  self : Session,
+  vs : Array[Int32],
+  it : Iter,
+  body : Code,
+  jumps : Bool,
+  info : LoopInfo,
+  frame : Array[Expr],
+  f : CompiledFn,
+) -> Unit raise EvalError {
+  if it is IRange(args) && vs.length() == 1 && !self.funcs.contains("range") {
+    let vals = self.exec_args(args, frame, f)
+    match range_bounds(vals) {
+      Some((lo, hi, st)) => {
+        let s = vs[0]
+        // Typed as long as it can be, then in general from where it stopped.
+        guard self.typed_range(info, s, lo, hi, st, body, frame) is Some(from) else {
+          return
+        }
+        let mut i = from
+        while (st > 0 && i <= hi) || (st < 0 && i >= hi) {
+          frame[s] = Expr::int(i)
+          if !self.pass(body, jumps, frame, f) {
+            break
+          }
+          i += st
+        }
+      }
+      None =>
+        self.each_value(self.apply(Sym("range"), vals), x => {
+          frame[s_of(vs)] = x
+          self.pass(body, jumps, frame, f)
+        })
+    }
+    return
+  }
+  self.exec_each(it, frame, f, x => {
+    bind_slots(vs, x, frame)
+    self.pass(body, jumps, frame, f)
+  })
+}
+
+///|
+fn s_of(vs : Array[Int32]) -> Int32 {
+  vs[0]
 }
 
 ///|
@@ -798,9 +924,38 @@ fn Session::exec_call(
   self : Session,
   name : String,
   args : Array[Code],
+  site : Site,
   frame : Array[Expr],
   f : CompiledFn,
 ) -> Expr raise EvalError {
+  if site.version != self.defs_version {
+    self.resolve(name, site)
+  }
+  match site.target {
+    TUser(cf) if !self.quote_user =>
+      return self.call_compiled(name, cf, self.exec_args(args, frame, f))
+    TFast(ff) =>
+      match args {
+        [a] => {
+          let x = self.exec(a, frame, f)
+          return match fast1(ff, x) {
+            Some(v) => v
+            None => self.builtin(name, [x])
+          }
+        }
+        [a, b] => {
+          let x = self.exec(a, frame, f)
+          let y = self.exec(b, frame, f)
+          return match fast2(ff, x, y) {
+            Some(v) => v
+            None => self.builtin(name, [x, y])
+          }
+        }
+        _ => return self.builtin(name, self.exec_args(args, frame, f))
+      }
+    TBuiltin => return self.builtin(name, self.exec_args(args, frame, f))
+    _ => ()
+  }
   let vals = self.exec_args(args, frame, f)
   if self.funcs.contains(name) {
     return if self.quote_user {
@@ -857,11 +1012,7 @@ fn Session::exec_tail(
   // too.
   for ;; {
     match code {
-      KIf(c, a, b) =>
-        match self.exec_branch(c, a, b, frame, f) {
-          Ok(branch) => code = branch
-          Err(v) => return Done(v)
-        }
+      KIf(c, a, b) => code = self.branch(c, a, b, frame, f)
       KBlock(inits, stmts) => {
         self.exec_inits(inits, frame, f)
         if stmts.is_empty() {
@@ -893,7 +1044,19 @@ fn Session::exec_tail(
     return Done(self.exec(code, frame, f))
   }
   match code {
-    KCall(name, args) =>
+    KCall(name, args, site) => {
+      if site.version != self.defs_version {
+        self.resolve(name, site)
+      }
+      match site.target {
+        TUser(cf) => {
+          let vals = self.exec_args(args, frame, f)
+          check_arity(name, cf, vals)
+          return CallCompiled(cf, vals)
+        }
+        TFast(_) | TBuiltin => return Done(self.exec(code, frame, f))
+        _ => ()
+      }
       if self.funcs.contains(name) {
         CallFn(name, self.exec_args(args, frame, f))
       } else {
@@ -902,6 +1065,7 @@ fn Session::exec_tail(
           None => Done(self.builtin(name, self.exec_args(args, frame, f)))
         }
       }
+    }
     KCallSlot(i, name, args) => {
       let v = frame[i]
       let vals = self.exec_args(args, frame, f)
