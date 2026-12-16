@@ -307,6 +307,30 @@ const assert = (c, m) => { if (!c) { console.log('FAIL', m); process.exitCode = 
   assert(dyn.title === 'Iteration and chaos' && dyn.hash === '' && dyn.errors.length === 0 && dyn.plots > 5, `#example=dynamics link loads and runs: ${JSON.stringify(dyn)}`);
   await p3.screenshot({ path: path.join(require('node:os').tmpdir(), 'cas-example.png') });
   await p3.close();
+  // Checked derivations: checked as typed, the wrong step underlined, and
+  // the suggested fact inserted and run.
+  const p4 = await ctx.newPage();
+  p4.on('pageerror', e => logs.push('pageerror: ' + e.message));
+  await p4.goto(BASE + (KERNEL ? '?kernel=' + KERNEL : '') + '#example=derivations');
+  await p4.waitForFunction(() => document.querySelectorAll('.out-derive').length > 10, null, { timeout: 60000 });
+  await p4.waitForFunction(() => document.querySelector('#status').dataset.state === 'idle' && ![...document.querySelectorAll('.cell.code')].some(c => ['queued','running'].includes(c.dataset.status)), null, { timeout: 60000 });
+  const der = await p4.evaluate(() => ({
+    errors: [...document.querySelectorAll('.out-error')].map(e => e.textContent),
+    proved: document.querySelectorAll('.d-mark.v-proved').length,
+    wrong: document.querySelectorAll('.d-mark.v-wrong').length,
+    reached: document.querySelectorAll('.out-goal.g-reached').length,
+    outline: document.querySelectorAll('.outline-goal').length,
+  }));
+  assert(der.errors.length === 0 && der.proved > 20 && der.wrong >= 3 && der.reached >= 3, `derivations example: ${JSON.stringify(der)}`);
+  const live = (await p4.$$('.cell.code'))[0];
+  const lta = await live.$('textarea');
+  await lta.fill('derive sqrt(y^2)\n  = y');
+  await p4.waitForFunction((el) => el.querySelector('.d-mark.v-wrong') && el.querySelector('.hl .tk-wrong'), live, { timeout: 10000 });
+  assert(/checked as you type/.test(await live.$eval('.cell-foot', f => f.textContent)), 'a derivation is checked as it is typed');
+  await live.$eval('.d-detail button', b => b.click());
+  await p4.waitForFunction((el) => el.querySelector('textarea').value.startsWith('assume y >= 0') && el.querySelector('.d-mark.v-proved') && !el.querySelector('.d-mark.v-wrong'), live, { timeout: 10000 });
+  assert(true, 'the suggested fact is assumed and the step proved');
+  await p4.close();
   assert(logs.length === 0, 'no console errors' + (logs.length ? ': ' + logs.join('; ') : ''));
   await b.close();
   server.kill();

@@ -16,9 +16,17 @@ let prec_pow = 30
 let prec_atom = 100
 
 ///|
+/// When set, sums are shown with their terms in the order given, as for a
+/// step of a derivation shown as it was written.
+pub let keep_term_order : Ref[Bool] = Ref::new(false)
+
+///|
 /// Orders the terms of a sum for display: higher degree first, constants last.
 pub fn display_terms(ts : Array[Expr]) -> Array[Expr] {
   let out = ts.copy()
+  if keep_term_order.val {
+    return out
+  }
   // Series: ascending powers with the order term last.
   if out.iter().any(t => t is Fn("O", _)) {
     out.sort_by((a, b) => {

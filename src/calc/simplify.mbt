@@ -240,12 +240,17 @@ pub fn powsimp(e : Expr) -> Expr {
 }
 
 ///|
-/// Expands logarithms of products and powers (assumes positive arguments).
-pub fn expand_log(e : Expr) -> Expr {
+/// Expands logarithms of products and powers. The rules hold when the
+/// arguments are positive: `positive` says which are, and by default every
+/// argument is taken to be (the documented behaviour of expand_log). The
+/// derivation checker passes a test that consults its assumptions.
+pub fn expand_log(e : Expr, positive~ : (Expr) -> Bool = _ => true) -> Expr {
   @expr.transform(e, fn(t) {
     match t {
-      Fn("log", [Mul(fs)]) => @expr.add(fs.map(f => expand_log(@expr.log(f))))
-      Fn("log", [Pow(b, n)]) => @expr.mul([n, expand_log(@expr.log(b))])
+      Fn("log", [Mul(fs)]) if fs.iter().all(f => positive(f)) =>
+        @expr.add(fs.map(f => expand_log(@expr.log(f), positive~)))
+      Fn("log", [Pow(b, n)]) if positive(b) =>
+        @expr.mul([n, expand_log(@expr.log(b), positive~)])
       Fn("log", [Num(r)]) if r.is_integer() && !r.is_neg() => {
         let (fs, complete) = r.num().factor()
         if !complete || fs.length() == 0 {
@@ -266,8 +271,10 @@ pub fn expand_log(e : Expr) -> Expr {
 }
 
 ///|
-/// Collects sums of logarithms into a single logarithm.
-pub fn logcombine(e : Expr) -> Expr {
+/// Collects sums of logarithms into a single logarithm. As with expand_log,
+/// this holds for positive arguments: `positive` says which are, and by
+/// default all are.
+pub fn logcombine(e : Expr, positive~ : (Expr) -> Bool = _ => true) -> Expr {
   @expr.transform(e, fn(t) {
     match t {
       Add(ts) => {
@@ -276,7 +283,8 @@ pub fn logcombine(e : Expr) -> Expr {
         for x in ts {
           let (c, r) = x.split_coef()
           match (c, r) {
-            (Q(q), Fn("log", [arg])) => logs.push(@expr.pow(arg, Num(q)))
+            (Q(q), Fn("log", [arg])) if positive(arg) =>
+              logs.push(@expr.pow(arg, Num(q)))
             _ => rest.push(x)
           }
         }

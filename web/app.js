@@ -299,13 +299,26 @@ const BUILTINS = new Set(docFor.keys());
 const TYPE_DOCS = new Map(JSON.parse(K.kernel_doc_types()));
 const baseTypes = (t) => (!t ? [] : TYPE_DOCS.has(t) ? [t] : t.split(' | '));
 const CONSTANTS = new Set(FN_DOCS.filter((d) => d.group === 'Constants').flatMap((d) => [d.name, ...d.aliases]));
-const KEYWORDS = new Set(['for', 'in', 'else', 'break', 'continue', 'return', 'yield', 'and', 'or', 'not']);
+const KEYWORDS = new Set(['for', 'in', 'else', 'break', 'continue', 'return', 'yield', 'and', 'or', 'not', 'derive', 'goal', 'assume', 'by']);
 const TOKEN = /(#[^\n]*)|("(?:[^"\\\n]|\\.)*"?)|(\d+(?:\.(?![A-Za-z_Ͱ-Ͽ.])\d*)?(?:[eE][+-]?\d+)?|\.\d+)|([A-Za-z_Ͱ-Ͽ][A-Za-z0-9_Ͱ-Ͽ]*)|(:=|->|\|>|==|!=|<=|>=|\*\*|\.\.|[-+*/^=<>!'(),;[\]{}.])/g;
 
-/** Highlighted HTML of `src`, with a caret marker and an error mark if given. */
-function highlight(src, caret = -1, err = -1) {
+/** Highlighted HTML of `src`, with a caret marker and an error mark if given.
+ *  `marks` are ranges { from, to, cls } whose text gets the class too. */
+function highlight(src, caret = -1, err = -1, marks = []) {
   let out = '', last = 0;
+  // Splits text at the edges of the marked ranges.
   const emit = (text, cls) => {
+    let start = last;
+    const end = last + text.length;
+    const cuts = marks.flatMap((m) => [m.from, m.to]).filter((x) => x > start && x < end).sort((a, b) => a - b);
+    for (const c of [...cuts, end]) {
+      if (c <= start) continue;
+      const extra = marks.filter((m) => m.from <= start && start < m.to).map((m) => m.cls).join(' ');
+      piece(text.slice(start - (end - text.length), c - (end - text.length)), extra ? `${cls} ${extra}`.trim() : cls);
+      start = c;
+    }
+  };
+  const piece = (text, cls) => {
     if (err >= last && err < last + text.length) cls = `${cls} tk-error`.trim();
     // Insert the caret marker inside plain text if it falls here.
     if (caret >= last && caret < last + text.length) {
@@ -336,7 +349,27 @@ function highlight(src, caret = -1, err = -1) {
   if (caret >= src.length) out += '<span class="caret-mark"></span>';
   return out + '\n';
 }
-const paint = (cell, caret = -1) => { cell.hl.innerHTML = highlight(cell.ta.value, caret, cell.errPos ?? -1); };
+const paint = (cell, caret = -1) => { cell.hl.innerHTML = highlight(cell.ta.value, caret, cell.errPos ?? -1, cell.marks ?? []); };
+
+/** Marks the lines of wrong or unchecked derivation steps in the editor. */
+function setMarks(cell, outputs = cell.live?.outputs ?? cell.outputs_) {
+  const starts = [0];
+  for (let i = 0; i < cell.src.length; i++) if (cell.src[i] === '\n') starts.push(i + 1);
+  cell.marks = [];
+  for (const o of outputs ?? []) {
+    if (o.kind !== 'derive') continue;
+    for (const s of o.steps) {
+      if (s.verdict !== 'wrong' && s.verdict !== 'unknown') continue;
+      const a = starts[s.line - 1];
+      if (a == null) continue;
+      const b = s.line < starts.length ? starts[s.line] - 1 : cell.src.length;
+      const text = cell.src.slice(a, b);
+      const from = a + (text.length - text.trimStart().length);
+      if (from < b) cell.marks.push({ from, to: b, cls: s.verdict === 'wrong' ? 'tk-wrong' : 'tk-unchecked' });
+    }
+  }
+  if (cell.hl) paint(cell);
+}
 
 // ---------------------------------------------------------------------------
 // Minimal Markdown for text cells, with $math$ rendered through the kernel
@@ -447,6 +480,8 @@ function buildCell(cell) {
   const sync = () => {
     cell.src = ta.value;
     cell.errPos = null;
+    cell.marks = [];
+    scheduleCheck(cell);
     paint(cell);
     schedulePreview(cell);
     save(cell.nb);
@@ -513,9 +548,13 @@ function renderFoot(cell) {
     cell.timerEl = h('span', {}, 'Computing');
     foot.append(h('span', { class: 'dot busy' }), cell.timerEl, small('Stop', () => stop(cell.nb), 'danger push'));
     tick();
+  } else if (showsLive(cell) && cell.count == null) {
+    foot.append(...checkSummary(cell.live.outputs, cell.live.goals), h('span', { class: 'muted' }, 'checked as you type'));
   } else if (cell.stale) {
     foot.classList.add('stale');
-    foot.append(h('span', {}, cell.stale === true ? 'Edited since it last ran' : `Out of date: ${cell.stale}`),
+    if (showsLive(cell)) foot.append(...checkSummary(cell.live.outputs, cell.live.goals), h('span', { class: 'muted' }, 'checked as you type'));
+    else foot.append(h('span', {}, cell.stale === true ? 'Edited since it last ran' : `Out of date: ${cell.stale}`));
+    foot.append(
       small(`Run ${IS_MAC ? '⇧↵' : 'Shift+Enter'}`, () => runFrom(cell), 'push'));
   } else if (cell.count != null) {
     const e = cell.error;
@@ -525,12 +564,35 @@ function renderFoot(cell) {
     } else if (e) {
       foot.append(h('span', { class: 'bad' }, e.syntax ? 'Syntax error' : 'Error'), cell.ms != null ? h('span', { class: 'muted' }, fmtMs(cell.ms)) : null);
     } else {
-      foot.append(h('span', { class: 'ok' }, ICON.check(), fmtMs(cell.ms ?? 0)));
+      foot.append(h('span', { class: 'ok' }, ICON.check(), fmtMs(cell.ms ?? 0)), ...checkSummary(cell.outputs_, cell.goals_));
       if (cell.reason) foot.append(h('span', { class: 'reason' }, 'Re-ran because ', h('code', {}, cell.reason), ' changed'));
       if (!cell.outputs_.length && /;\s*(#[^\n]*)?$/.test(cell.src.trim())) foot.append(h('span', { class: 'muted' }, 'Output hidden by the trailing ;'));
     }
   }
   foot.hidden = !foot.childNodes.length;
+}
+
+/** Whether the cell shows the result of checking it as it was typed. */
+const showsLive = (cell) => !!cell.live && (cell.stale || cell.count == null) && cell.status !== 'running' && cell.status !== 'queued';
+
+/** "3 steps proved · 1 wrong · 1 of 2 goals reached", for a cell with derivations. */
+function checkSummary(outputs = [], goals = []) {
+  const n = { proved: 0, plausible: 0, wrong: 0, unknown: 0 };
+  for (const o of outputs) if (o.kind === 'derive') for (const s of o.steps) n[s.verdict] = (n[s.verdict] ?? 0) + 1;
+  const total = n.proved + n.plausible + n.wrong + n.unknown;
+  const out = [];
+  if (total) {
+    const parts = [];
+    if (n.proved) parts.push(`${plural(n.proved, 'step')} proved`);
+    if (n.plausible) parts.push(`${n.plausible} plausible`);
+    if (n.unknown) parts.push(`${n.unknown} unchecked`);
+    out.push(h('span', { class: n.wrong ? 'bad' : n.unknown || n.plausible ? 'muted' : 'proof-ok' }, [...parts, n.wrong ? `${n.wrong} wrong` : null].filter(Boolean).join(' · ')));
+  }
+  if (goals.length) {
+    const done = goals.filter((g) => g.status === 'reached').length;
+    out.push(h('span', { class: done === goals.length ? 'proof-ok' : 'muted' }, goals.length === 1 ? `goal ${done ? 'reached' : goals[0].status === 'plausible' ? 'reached numerically' : 'open'}` : `${done} of ${goals.length} goals reached`));
+  }
+  return out;
 }
 
 // One timer updates the "Computing · 2.4 s" line of the running cells.
@@ -552,7 +614,12 @@ function renderOutputs(cell) {
   for (const p of cell.plots ?? []) { p.ro?.disconnect(); plots.delete(p); }
   cell.plots = [];
   box.replaceChildren();
-  for (const o of cell.outputs_ || []) box.append(renderOutput(o, cell));
+  const live = showsLive(cell);
+  const outs = live ? cell.live.outputs : cell.outputs_;
+  const saved = cell.goals_;
+  if (live) cell.goals_ = cell.live.goals ?? [];
+  for (const o of outs || []) box.append(renderOutput(o, cell));
+  if (live) { cell.goals_ = saved; return; }
   if (cell.error && !cell.error.interrupted) {
     const e = cell.error;
     const where = e.line != null ? (e.col != null ? `line ${e.line}, column ${e.col}: ` : `line ${e.line}: `) : '';
@@ -600,6 +667,13 @@ function renderOutput(o, cell) {
       kernelOf(cell.nb).call('cplot', { fn: o.cplot.fn, v: o.cplot.var, ...v, w, h: hh }));
   }
   if (o.kind === 'string') return h('pre', { class: 'out out-string' }, o.text);
+  if (o.kind === 'derive') return deriveOutput(o, cell);
+  if (o.kind === 'goal') return goalOutput(o, cell);
+  if (o.kind === 'assume') {
+    const facts = [];
+    o.facts.forEach((f, i) => facts.push(i ? ', ' : '', h('span', { class: 'inline-math', html: f.mathml })));
+    return h('div', { class: 'out out-assume' }, h('span', { class: 'd-label' }, 'Assuming'), ...facts);
+  }
   const math = h('div', { class: 'math', html: o.mathml });
   const text = h('pre', { class: 'as-text' }, o.text);
   const act = (label, title, fn) => h('button', { class: 'mini', title, onclick: (ev) => { ev.stopPropagation(); fn(); } }, label);
@@ -612,11 +686,113 @@ function renderOutput(o, cell) {
   return out;
 }
 
+// Checked derivations: derive, goal and assume outputs.
+const REL_SIGN = { '=': '=', '<': '<', '<=': '≤', '>': '>', '>=': '≥', '<=>': '⇔' };
+const REL_TEX = { '=': '=', '<': '<', '<=': '\\le', '>': '>', '>=': '\\ge', '<=>': '\\iff' };
+const VERDICT = {
+  proved: ['✓', 'Proved'],
+  plausible: ['≈', 'Plausible: checked numerically, not proved'],
+  wrong: ['✗', 'Wrong'],
+  unknown: ['?', 'Could not be checked'],
+};
+const inlineMath = (m) => h('span', { class: 'inline-math', html: m.mathml });
+
+/** Puts `text` on a new line before line `line` (1-based) of the cell, or
+ *  after it with `after`, then reruns the cell. */
+function insertLine(cell, line, text, after = false) {
+  const lines = cell.src.split('\n');
+  const at = Math.max(0, Math.min(lines.length, after ? line : line - 1));
+  lines.splice(at, 0, text);
+  cell.ta.value = lines.join('\n');
+  cell.ta.dispatchEvent(new Event('input'));
+  runFrom(cell);
+}
+
+function deriveOutput(o, cell) {
+  const rows = h('div', { class: 'd-rows' });
+  const row = (mark, rel, math, meta, cls = '') => rows.append(h('div', { class: `d-row ${cls}` }, mark, h('span', { class: 'd-rel' }, rel), math, meta));
+  row(h('span', { class: 'd-mark' }), '', h('div', { class: 'd-math', html: o.start.mathml }), h('span', { class: 'd-meta' }));
+  for (const s of o.steps) {
+    const [sym, label] = VERDICT[s.verdict] ?? VERDICT.unknown;
+    const meta = h('span', { class: 'd-meta' });
+    if (s.hint) meta.append(h('span', { class: 'd-by' }, `by ${s.hint}`));
+    // The certificate or rule, without what the hint or the facts already say.
+    const how = s.how.replace(/^by [^·]*·\s*/, s.hint ? '' : '$&').replace(/^using assumptions$/, s.used.length ? '' : '$&');
+    if (how && s.verdict !== 'wrong' && how !== s.hint && how !== `by ${s.hint}`) meta.append(h('span', {}, how));
+    if (s.used.length) meta.append(h('span', {}, 'using ', ...s.used.flatMap((u, i) => [i ? ', ' : '', inlineMath(u)])));
+    row(h('span', { class: `d-mark v-${s.verdict}`, title: `${label}${s.note ? ` · ${s.note}` : ''}` }, sym),
+      REL_SIGN[s.rel] ?? s.rel, h('div', { class: 'd-math', title: s.value && s.value.text !== s.expr.text ? `Value: ${s.value.text}` : '', html: s.expr.mathml }), meta, `v-${s.verdict}`);
+    const detail = [];
+    if (s.verdict === 'wrong' && s.at.length) {
+      detail.push(h('span', {}, 'At ', ...s.at.flatMap((a, i) => [i ? ', ' : '', `${a.name} = `, inlineMath(a.value)])));
+      if (s.left && s.right) detail.push(h('span', {}, 'left ', inlineMath(s.left), ', right ', inlineMath(s.right)));
+    }
+    if (s.reason) detail.push(h('span', {}, s.reason));
+    if (s.verdict === 'plausible' && s.points) detail.push(h('span', {}, `Agrees at ${plural(s.points, 'point')}, not proved`));
+    for (const c of s.conditions) detail.push(h('span', { class: 'd-cond', title: 'The step holds only where this condition does' }, 'if ', inlineMath(c)));
+    for (const f of s.suggest) {
+      detail.push(h('button', { class: 'mini', title: `Insert “assume ${f.source}” before the derivation and run again`, onclick: (ev) => { ev.stopPropagation(); insertLine(cell, o.line, `assume ${f.source}`); } },
+        'Holds if ', inlineMath(f), ' · assume it'));
+    }
+    if (detail.length) rows.append(h('div', { class: `d-detail v-${s.verdict}` }, ...detail));
+  }
+  const tex = `\\begin{aligned}\n  & ${o.start.latex}` + o.steps.map((s) =>
+    ` \\\\\n  ${REL_TEX[s.rel] ?? s.rel}\; & ${s.expr.latex}${s.hint ? ` && \\text{by ${s.hint.replace(/[\\{}]/g, '')}}` : ''}`).join('') + '\n\\end{aligned}';
+  const copy = (what, val) => h('button', { class: 'mini', title: `Copy as ${what}`, onclick: (ev) => { ev.stopPropagation(); navigator.clipboard?.writeText(val).then(() => toast(`Copied as ${what}`)); } }, what === 'text' ? 'Copy text' : 'Copy LaTeX');
+  const head = o.name ? h('div', { class: 'd-head' }, h('code', {}, o.name), o.stored ? ` holds: cite it with by ${o.name}` : ' not stored: a step is not proved') : null;
+  return h('div', { class: 'out out-derive' }, head, rows, h('div', { class: 'out-actions' }, copy('text', o.text), copy('LaTeX', tex)));
+}
+
+function goalOutput(o, cell) {
+  const g = (cell.goals_ ?? []).find((x) => x.line === o.line);
+  const status = g?.status ?? o.status;
+  const box = h('div', { class: `out out-goal g-${status}` },
+    h('span', { class: 'd-label' }, 'Goal'),
+    g ? h('div', { class: 'd-math', html: g.target.mathml }) : h('code', {}, o.text),
+    h('span', { class: `g-status` }, { reached: 'reached', plausible: 'reached numerically', open: 'open' }[status] ?? status));
+  if (g?.note) box.append(h('span', { class: 'd-meta' }, g.note));
+  if (g && status === 'open' && g.gap) {
+    box.append(h('span', { class: 'd-meta' }, 'gap ', inlineMath(g.gap)));
+    // The derivation that works toward this goal: close it after its last step.
+    const d = (cell.outputs_ ?? []).find((x) => x.kind === 'derive' && x.goal === o.goal);
+    if (d && g.close_text != null) {
+      const last = d.steps.length ? d.steps[d.steps.length - 1].line : d.line;
+      const rel = d.backward ? null : '=';
+      if (rel) box.append(h('button', { class: 'mini', title: `Add “= ${g.close_text}” as the last step`, onclick: () => insertLine(cell, last, `  = ${g.close_text}`, true) }, 'Close with = ', inlineMath(g.close)));
+    }
+  }
+  return box;
+}
+
 /** Inserts a math cell after `cell` with `src` and runs it. */
 function runBelow(cell, src) {
   const c = insertCell(indexOf(cell), 'code', src, false);
   runFrom(c);
   focusCell(c, true);
+}
+
+// Derivations are checked while they are typed, when the kernel is free:
+// only the derive, goal and assume statements run, and nothing is assigned.
+const checkTimers = new Map();
+function scheduleCheck(cell) {
+  if (cell.type !== 'code') return;
+  clearTimeout(checkTimers.get(cell.id));
+  if (!/\bderive\b/.test(cell.src)) {
+    if (cell.live) { cell.live = null; if (cell.el) renderCell(cell); }
+    return;
+  }
+  checkTimers.set(cell.id, setTimeout(async () => {
+    const nb = cell.nb;
+    const k = kernelOf(nb);
+    if (k.busy || !k.loaded || nb.running || nb.queue.length) return;
+    const src = cell.src;
+    const res = await k.call('check', { src });
+    if (cell.src !== src || cell.status === 'running' || cell.status === 'queued') return;
+    cell.live = res.error ? null : res;
+    setMarks(cell);
+    if (cell.el) renderCell(cell);
+    if (nb === state) scheduleSidePanes();
+  }, 300));
 }
 
 // Live preview of what is being typed, rendered as math.
@@ -764,6 +940,9 @@ async function pump(nb) {
   cell.count = ++nb.counter;
   cell.ms = res.ms ?? performance.now() - cell.t0;
   cell.outputs_ = res.outputs || [];
+  cell.goals_ = res.goals || [];
+  cell.live = null;
+  setMarks(cell);
   cell.error = res.error ? { ...res.error, interrupted: !!res.interrupted } : null;
   if (!res.interrupted) cell.restored = null;
   cell.errPos = null;
@@ -848,7 +1027,7 @@ async function restart(nb = state) {
 function clearOutputs(nb = state) {
   if (!nb) return;
   for (const c of nb.cells) {
-    Object.assign(c, { outputs_: [], error: null, count: null, status: 'idle', stale: false, reason: null, errPos: null });
+    Object.assign(c, { outputs_: [], error: null, count: null, status: 'idle', stale: false, reason: null, errPos: null, live: null, marks: [], goals_: [] });
     if (c.el) { if (c.type === 'code') paint(c); renderCell(c); }
   }
 }
@@ -1543,14 +1722,38 @@ function headings(nb = state) {
   return out;
 }
 
+/** The goals stated in math cells, with their status from the last run. */
+function goalList(nb = state) {
+  const out = [];
+  for (const cell of nb?.cells ?? []) {
+    if (cell.type !== 'code') continue;
+    const goals = showsLive(cell) ? cell.live.goals ?? [] : cell.count != null && !cell.stale ? cell.goals_ ?? [] : [];
+    const lines = cell.src.split('\n');
+    lines.forEach((l, i) => {
+      const m = l.match(/^\s*goal\b\s*(.*)$/);
+      if (!m) return;
+      const g = goals.find((x) => x.line === i + 1);
+      out.push({ text: m[1].replace(/\s*#.*$/, ''), status: g?.status ?? 'unchecked', cell });
+    });
+  }
+  return out;
+}
+
 function renderOutline() {
   const hs = headings();
-  if (!hs.length) { outlinePane.replaceChildren(h('p', { class: 'pane-empty' }, 'Headings in text cells (# Title) appear here.')); return; }
+  const goals = goalList();
+  if (!hs.length && !goals.length) { outlinePane.replaceChildren(h('p', { class: 'pane-empty' }, 'Headings in text cells (# Title) and goals appear here.')); return; }
   const min = Math.min(...hs.map((x) => x.level));
+  const go = (cell) => () => { cell.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); flash(cell); };
   outlinePane.replaceChildren(...hs.map((x) => h('button', {
-    class: 'outline-item', style: `padding-left: ${10 + (x.level - min) * 14}px`,
-    onclick: () => { x.cell.el.scrollIntoView({ block: 'start', behavior: 'smooth' }); flash(x.cell); },
+    class: 'outline-item', style: `padding-left: ${10 + (x.level - min) * 14}px`, onclick: go(x.cell),
   }, x.text)));
+  if (goals.length) {
+    const label = { reached: 'Reached', plausible: 'Reached numerically', open: 'Open', unchecked: 'Not checked yet' };
+    outlinePane.append(h('div', { class: 'outline-sub' }, 'Goals'), ...goals.map((g) => h('button', {
+      class: `outline-goal g-${g.status}`, title: label[g.status] ?? g.status, onclick: go(g.cell),
+    }, h('span', { class: 'g-dot' }), h('code', {}, g.text))));
+  }
   markOutline();
 }
 

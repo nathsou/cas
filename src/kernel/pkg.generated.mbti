@@ -4,6 +4,8 @@ package "nathsou/cas/kernel"
 // Values
 pub fn kernel_analyze(String) -> String
 
+pub fn kernel_check(String) -> String
+
 pub fn kernel_complete(String) -> String
 
 pub fn kernel_cplot(String, String, Double, Double, Double, Double, Int32, Int32) -> String

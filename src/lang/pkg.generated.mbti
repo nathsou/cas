@@ -2,6 +2,7 @@
 package "nathsou/cas/lang"
 
 import {
+  "nathsou/cas/check",
   "nathsou/cas/expr",
 }
 
@@ -76,6 +77,12 @@ pub(all) enum Ast {
   AYield(Ast)
 }
 
+pub(all) struct ChainEnd {
+  last : @expr.Expr
+  rel : String?
+  verdict : @check.Verdict
+}
+
 #derive(Eq, Hash)
 pub(all) enum Clause {
   CFor(Array[String], Ast)
@@ -83,6 +90,33 @@ pub(all) enum Clause {
 }
 
 type CompiledFn
+
+pub(all) struct DStep {
+  rel : String
+  expr : Ast
+  hint : Ast?
+  line : Int32
+}
+
+pub(all) struct Derivation {
+  name : String?
+  start : @expr.Expr
+  start_source : Ast
+  steps : Array[DerivedStep]
+  relation : String?
+  goal : Int32?
+  backward : Bool
+  stored : Bool
+}
+
+pub(all) struct DerivedStep {
+  rel : String
+  expr : @expr.Expr
+  source : Ast
+  line : Int32
+  hint : String
+  check : @check.StepResult
+}
 
 pub(all) struct FnDoc {
   name : String
@@ -96,6 +130,19 @@ pub(all) struct FnDoc {
   example : String
 }
 
+pub(all) struct GoalState {
+  target : @expr.Expr
+  source : Ast
+  line : Int32
+  mut status : String
+  mut gap : @expr.Expr?
+  mut close : @expr.Expr?
+  mut note : String
+  mut forward : ChainEnd?
+  mut backward : ChainEnd?
+  conditions : Array[@expr.Expr]
+}
+
 type Handler
 
 type LambdaCode
@@ -104,6 +151,9 @@ pub(all) enum Outcome {
   Value(@expr.Expr)
   Assigned(String, @expr.Expr)
   Defined(String, Array[String], @expr.Expr)
+  Derived(Derivation)
+  Assumed(Array[@expr.Expr])
+  GoalStated(Int32)
 }
 
 type Rng
@@ -127,10 +177,17 @@ pub struct Session {
   mut gen_count : Int32
   mut defs_version : Int32
   top_loops : Map[Ast, TopLoop]
+  mut hold : Bool
+  mut assumptions : @check.Assumptions
+  goals : Array[GoalState]
+  facts : Map[String, (@expr.Expr, Array[@expr.Expr])]
 }
 pub fn Session::apply(Self, @expr.Expr, Array[@expr.Expr]) -> @expr.Expr raise EvalError
+pub fn Session::begin_cell(Self) -> Unit
+pub fn Session::cell_goals(Self) -> Array[GoalState]
 pub fn Session::defined_names(Self) -> Array[String]
 pub fn Session::eval(Self, Ast, Map[String, @expr.Expr]) -> @expr.Expr raise EvalError
+pub fn Session::goal(Self, Int32) -> GoalState
 pub fn Session::new() -> Self
 pub fn Session::recover(Self) -> Unit
 pub fn Session::reset(Self) -> Unit
@@ -147,6 +204,9 @@ pub(all) enum StmtKind {
   Assign(String, Ast)
   FnDef(String, Array[String], Ast)
   ExprStmt(Ast)
+  Derive(String?, Ast, Array[DStep])
+  Goal(Ast)
+  Assume(Array[Ast])
 }
 
 #derive(Eq)

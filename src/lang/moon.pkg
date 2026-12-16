@@ -4,6 +4,7 @@ import {
   "nathsou/cas/poly",
   "nathsou/cas/calc",
   "nathsou/cas/solve",
+  "nathsou/cas/check",
   "moonbitlang/core/double",
   "moonbitlang/core/math",
 }

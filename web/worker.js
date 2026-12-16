@@ -13,6 +13,8 @@ const ops = {
     res.ms = performance.now() - t0;
     return res;
   },
+  // Derivations checked as they are typed: changes nothing in the session.
+  check: ({ src }) => JSON.parse(K.kernel_check(src)),
   reset: () => (K.kernel_reset(), { ok: true }),
   plot: ({ fns, v, x0, x1 }) => JSON.parse(K.kernel_plot(fns.join('\n'), v, x0, x1)),
   cplot: ({ fn, v, re0, re1, im0, im1, w, h }) => JSON.parse(K.kernel_cplot(fn, v, re0, re1, im0, im1, w, h)),

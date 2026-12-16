@@ -48,6 +48,13 @@ pub struct Session {
   mut defs_version : Int
   // Loops at top level, compiled for typed runs (see typed.mbt).
   top_loops : Map[Ast, TopLoop]
+  // Derivations (see derive.mbt): whether calculus calls are kept inert,
+  // the assumptions and goals of the cell being run, and the results of
+  // named derivations, for `by r`.
+  mut hold : Bool
+  mut assumptions : @check.Assumptions
+  goals : Array[GoalState]
+  facts : Map[String, (Expr, Array[Expr])]
 }
 
 ///|
@@ -91,6 +98,10 @@ pub fn Session::new() -> Session {
     gen_count: 0,
     defs_version: 0,
     top_loops: Map([]),
+    hold: false,
+    assumptions: @check.Assumptions::new(),
+    goals: [],
+    facts: Map([]),
   }
 }
 
@@ -104,8 +115,10 @@ pub fn Session::reset(self : Session) -> Unit {
   self.lambdas.clear()
   self.compiled.clear()
   self.printed.clear()
+  self.facts.clear()
   self.max_steps = default_max_steps
   self.recover()
+  self.begin_cell()
 }
 
 ///|
@@ -114,6 +127,7 @@ pub fn Session::reset(self : Session) -> Unit {
 pub fn Session::recover(self : Session) -> Unit {
   self.depth = 0
   self.quote_user = false
+  self.hold = false
 }
 
 ///|
@@ -178,6 +192,12 @@ pub(all) enum Outcome {
   Value(Expr)
   Assigned(String, Expr)
   Defined(String, Array[String], Expr)
+  // A derivation, with each step checked.
+  Derived(Derivation)
+  // assume …: the facts added.
+  Assumed(Array[Expr])
+  // goal …: the index of the goal in the cell's goals.
+  GoalStated(Int32)
 }
 
 ///|
@@ -235,6 +255,7 @@ fn Session::run_stmt_kind(self : Session, st : Stmt) -> Outcome raise EvalError 
       }
       let v = settle(self.eval(rhs, self.top_env))
       self.vars[name] = v
+      self.facts.remove(name)
       self.funcs.remove(name)
       self.defs_version += 1
       Assigned(name, v)
@@ -262,6 +283,9 @@ fn Session::run_stmt_kind(self : Session, st : Stmt) -> Outcome raise EvalError 
       Defined(name, params, shown)
     }
     ExprStmt(e) => Value(settle(self.eval(e, self.top_env)))
+    Derive(name, start, steps) => Derived(self.run_derive(name, start, steps))
+    Goal(e) => GoalStated(self.run_goal(e, st.line))
+    Assume(facts) => Assumed(self.run_assume(facts))
   }
 }
 
@@ -1420,6 +1444,13 @@ fn Session::call_other(
         return self.builtin("subs", [r, Rel("=", Sym(v), val)])
       }
       _ => ()
+    }
+  }
+  // In a derivation, calculus stays inert: integrate(f, x) is Integral(f, x).
+  if self.hold && is_held_name(name) {
+    match held_form(name, self.eval_args(args, env)) {
+      Some(v) => return v
+      None => ()
     }
   }
   // Lazy forms first.

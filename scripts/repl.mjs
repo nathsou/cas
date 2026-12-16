@@ -131,8 +131,31 @@ if (!process.stdin.isTTY) {
       return [JSON.parse(K.kernel_complete(m[0])).map((n) => line.slice(0, m.index) + n), line];
     } });
   let buffer = '';
+  // A derivation goes on over the lines that start with a relation
+  // (= < > <= >= <=>); the first line that does not ends it. Lines of
+  // assume and goal, which apply to the derivations of their cell, start
+  // the same block, so that they reach the derivation typed after them.
+  let deriving = false;
+  const isStep = (l) => /^\s*(<=>|<=|>=|==|=|<|>|≤|≥|⇔)/.test(l);
+  const startsDerive = (l) => /^\s*(([A-Za-z_]\w*\s*=\s*)?derive|assume|goal)\b/.test(l);
   rl.prompt();
   rl.on('line', (line) => {
+    if (deriving) {
+      if (isStep(line) || (startsDerive(line) && !line.endsWith('\\'))) { buffer += line + '\n'; rl.prompt(); return; }
+      deriving = false;
+      const src = buffer;
+      buffer = '';
+      rl.setPrompt(c('36', '› '));
+      run(src);
+      if (!line.trim()) { rl.prompt(); return; }
+    }
+    if (!buffer && startsDerive(line) && !line.endsWith('\\')) {
+      deriving = true;
+      buffer = line + '\n';
+      rl.setPrompt(c('36', '… '));
+      rl.prompt();
+      return;
+    }
     if (!buffer) {
       const cmd = line.trim();
       if (cmd === ':quit' || cmd === ':q') { rl.close(); return; }
@@ -149,7 +172,7 @@ if (!process.stdin.isTTY) {
       if (cmd === ':help') {
         console.log(':reset clear all variables · :latex toggle LaTeX output · :quit leave\n' +
           '?name shows the reference page of a function, ??name or help(name) its summary; help() lists them all.\n' +
-          'End a line with \\ to continue it on the next line. Tab completes names.');
+          'End a line with \\ to continue it on the next line. After derive, lines starting with = (or <, <=, <=>) are its steps; assume and goal lines join the derivation that follows; an empty line ends it. Tab completes names.');
         rl.prompt(); return;
       }
     }

@@ -1,0 +1,118 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "nathsou/cas/check"
+
+import {
+  "moonbitlang/core/debug",
+  "nathsou/cas/expr",
+  "nathsou/cas/num",
+}
+
+// Values
+pub fn check_step(String, @expr.Expr, @expr.Expr, Hint?, Assumptions) -> StepResult
+
+pub fn compose(Array[String]) -> String?
+
+pub fn evaluate(@expr.Expr, Bool) -> Eval
+
+pub fn gap(@expr.Expr, @expr.Expr, Assumptions) -> @expr.Expr
+
+pub fn implies(String, String) -> Bool
+
+pub fn reverse_rel(String) -> String
+
+pub fn same_expr(@expr.Expr, @expr.Expr) -> Bool
+
+pub let sample_points : Int32
+
+pub fn sample_points_for(Assumptions, Array[String], Int32) -> Array[Map[String, @expr.Expr]]
+
+pub fn shown_value(@expr.Expr, Map[String, @expr.Expr]) -> @expr.Expr
+
+pub fn step_symbols(@expr.Expr) -> Array[String]
+
+pub fn substitute_var(@expr.Expr, String, @expr.Expr) -> @expr.Expr
+
+pub fn vanishes(Eval, Eval, Eval) -> Bool?
+
+// Errors
+
+// Types and methods
+pub struct Assumptions {
+  facts : Array[@expr.Expr]
+  vars : Map[String, VarInfo]
+  used : Array[String]
+}
+pub fn Assumptions::add(Self, @expr.Expr) -> String?
+pub fn Assumptions::bounds(Self, String) -> (@num.Rational?, Bool, @num.Rational?, Bool, Bool)
+pub fn Assumptions::copy(Self) -> Self
+pub fn Assumptions::facts_about(Self, Array[String]) -> Array[@expr.Expr]
+pub fn Assumptions::is_complex(Self, String) -> Bool
+pub fn Assumptions::is_empty(Self) -> Bool
+pub fn Assumptions::is_integer(Self, @expr.Expr) -> Bool
+pub fn Assumptions::is_integer_var(Self, String) -> Bool
+pub fn Assumptions::is_real(Self, @expr.Expr) -> Bool
+pub fn Assumptions::new() -> Self
+pub fn Assumptions::rewrite(Self, @expr.Expr) -> @expr.Expr
+pub fn Assumptions::sign_of(Self, @expr.Expr) -> Sign
+
+pub(all) enum Eval {
+  Real(Int32, Int32)
+  Approx(Double, Double)
+  Undefined
+  Opaque
+}
+
+pub(all) enum Hint {
+  Method(String)
+  Parts(@expr.Expr)
+  Substitution(String, @expr.Expr)
+  Fact(String, @expr.Expr, Array[@expr.Expr])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Sign {
+  Pos
+  Neg
+  Zero
+  NonNeg
+  NonPos
+  NonZero
+  Unknown
+}
+
+pub(all) struct StepResult {
+  verdict : Verdict
+  how : String
+  points : Int32
+  at : Array[(String, @expr.Expr)]
+  left : @expr.Expr?
+  right : @expr.Expr?
+  diff : @expr.Expr?
+  conditions : Array[@expr.Expr]
+  used : Array[@expr.Expr]
+  suggest : Array[@expr.Expr]
+  reason : String
+}
+
+pub(all) struct VarInfo {
+  mut lo : @num.Rational?
+  mut lo_strict : Bool
+  mut hi : @num.Rational?
+  mut hi_strict : Bool
+  mut integer : Bool
+  mut nonzero : Bool
+  mut complex : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Verdict {
+  Proved
+  Plausible
+  Wrong
+  Unknown
+}
+pub fn Verdict::name(Self) -> String
+
+// Type aliases
+
+// Traits

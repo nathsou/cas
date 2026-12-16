@@ -568,6 +568,57 @@ const an = JSON.parse(K.kernel_analyze('a = b + c\ng(t) = t + a\nseq(k, k, 1, n)
 if (JSON.stringify(an) !== JSON.stringify({ defs: ['a', 'g'], uses: ['b', 'c', 'a', 'seq', 'n'] })) { failed++; console.log('FAIL analyze', JSON.stringify(an)); }
 if (!JSON.parse(K.kernel_complete('fact')).includes('factor')) { failed++; console.log('FAIL complete'); }
 
+// Checked derivations: the structure of derive, goal and assume outputs.
+let deriveChecks = 0;
+const expectD = (name, ok) => { deriveChecks++; if (!ok) { failed++; console.log(`FAIL derivation: ${name}`); } };
+{
+  K.kernel_reset();
+  const res = JSON.parse(K.kernel_eval('goal (x+1)^2 - (x-1)^2 = 4x\nderive (x+1)^2 - (x-1)^2\n  = x^2 + 2x + 1 - (x^2 - 2x + 1)   by expand\n  = 4x'));
+  const d = res.outputs.find((o) => o.kind === 'derive');
+  expectD('verdicts of a correct chain', d && d.steps.map((s) => s.verdict).join() === 'proved,proved');
+  expectD('steps keep their lines and hints', d && d.steps[0].line === 3 && d.steps[0].hint === 'expand' && d.steps[1].line === 4);
+  expectD('steps are shown as written', d && d.steps[0].expr.text === 'x^2 + 2*x + 1 - (x^2 - 2*x + 1)' && d.start.mathml.startsWith('<math'));
+  expectD('goal reached', res.goals?.[0]?.status === 'reached' && res.outputs[0].kind === 'goal' && res.outputs[0].status === 'reached');
+
+  K.kernel_reset();
+  const w = JSON.parse(K.kernel_eval('derive sqrt(x^2) = x')).outputs[0].steps[0];
+  expectD('wrong step with a counterexample', w.verdict === 'wrong' && w.at[0].name === 'x' && w.left.mathml.startsWith('<math') && w.right.text === '-1');
+  expectD('suggested fact', w.suggest.map((f) => f.source).join() === 'x >= 0');
+
+  K.kernel_reset();
+  const a = JSON.parse(K.kernel_eval('assume x >= 0\nderive sqrt(x^2) = x'));
+  expectD('assume output', a.outputs[0].kind === 'assume' && a.outputs[0].facts[0].source === 'x >= 0');
+  expectD('step proved with the assumption', a.outputs[1].steps[0].verdict === 'proved' && a.outputs[1].steps[0].used[0].text === 'x >= 0');
+
+  K.kernel_reset();
+  const c = JSON.parse(K.kernel_eval('goal sin(x)^2 = 1 - cos(x)^2\nderive sin(x)^2\n  = sin(x)^2 + cos(x)^2 - cos(x)^2'));
+  expectD('goal open with gap 0 and a closing step', c.goals[0].status === 'open' && c.goals[0].gap.text === '0' && c.goals[0].close_text === '1 - cos(x)^2');
+
+  K.kernel_reset();
+  const k = JSON.parse(K.kernel_check('x = 3\nr = derive (a+b)^2 = a^2 + 2a b + b^2'));
+  expectD('kernel_check checks the derivation', k.outputs.length === 1 && k.outputs[0].kind === 'derive' && k.outputs[0].steps[0].verdict === 'proved');
+  expectD('kernel_check assigns nothing', JSON.parse(K.kernel_eval('x')).outputs[0].text === 'x' && JSON.parse(K.kernel_eval('r')).outputs[0].text === 'r');
+
+  K.kernel_reset();
+  const r = JSON.parse(K.kernel_eval('r = derive (a+b)^2 = a^2 + 2a b + b^2'));
+  const by = JSON.parse(K.kernel_eval('derive (a+b)^2 (a-b)^2 = (a^2-b^2)^2 by r')).outputs[0].steps[0];
+  expectD('named result stored and cited', r.outputs[0].stored === true && by.verdict === 'proved');
+
+  K.kernel_reset();
+  const h = JSON.parse(K.kernel_eval('h = hold(integrate(x e^x, x))\nrelease(h)'));
+  expectD('hold and release', h.outputs[1].text === 'x*exp(x) - exp(x)');
+
+  for (const [src, re] of [
+    ['goal x + 1', /goal expects a relation/],
+    ['{ derive x = x }', /derive/],
+    ['derive x^2 = 4 <=> x = 2 = 3', /<=>/],
+  ]) {
+    K.kernel_reset();
+    const e = JSON.parse(K.kernel_eval(src));
+    expectD(`error for ${src}`, !e.ok && re.test(e.error?.message ?? ''));
+  }
+}
+
 // Documentation coverage: every name the evaluator dispatches on is documented
 // and completable, every documented name exists, and every example runs.
 const docs = JSON.parse(K.kernel_docs());
@@ -607,6 +658,6 @@ for (const d of docs) {
 if (docFails) failed++;
 console.log(`documentation: ${docs.length} entries, ${documented.size} names, ${srcNames.size - internal.size} builtins in the evaluator`);
 
-const total = cases.length + errors.length + 5;
+const total = cases.length + errors.length + 5 + deriveChecks;
 console.log(`${total - failed}/${total} passed in ${Math.round(performance.now() - t0)} ms`);
 process.exit(failed ? 1 : 0);

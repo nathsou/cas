@@ -147,6 +147,20 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
       push(TNum(sb.to_string()), line, start_col)
       continue
     }
+    // Relation symbols as typed or pasted: ≤ ≥ ≠ ⇔.
+    let uni = match c {
+      '≤' => "<="
+      '≥' => ">="
+      '≠' => "!="
+      '⇔' | '⟺' => "<=>"
+      _ => ""
+    }
+    if uni != "" {
+      push(TOp(uni), line, start_col)
+      i += 1
+      col += 1
+      continue
+    }
     if is_ident_start(c) {
       let sb = StringBuilder()
       while i < n && (is_ident_start(chars[i]) || is_digit(chars[i])) {
@@ -172,6 +186,12 @@ pub fn tokenize(src : String) -> Array[Token] raise LangError {
       i += 1
       col += 1
       push(TStr(sb.to_string()), line, start_col)
+      continue
+    }
+    if c == '<' && i + 2 < n && chars[i + 1] == '=' && chars[i + 2] == '>' {
+      push(TOp("<=>"), line, start_col)
+      i += 3
+      col += 3
       continue
     }
     if i + 1 < n {
@@ -267,6 +287,21 @@ pub(all) enum StmtKind {
   Assign(String, Ast)
   FnDef(String, Array[String], Ast)
   ExprStmt(Ast)
+  // derive e = e' = …, optionally stored under a name (r = derive …).
+  Derive(String?, Ast, Array[DStep])
+  // goal lhs = rhs
+  Goal(Ast)
+  // assume x > 0, n in Integers
+  Assume(Array[Ast])
+}
+
+///|
+/// A step of a derivation: `= e by hint`, on its own line or the same one.
+pub(all) struct DStep {
+  rel : String
+  expr : Ast
+  hint : Ast?
+  line : Int32
 }
 
 ///|
@@ -283,6 +318,9 @@ priv struct Parser {
   // Set while parsing the right side of a pipe, whose first operand takes
   // no method call: in `xs |> map(f).sum`, `.sum` applies to the pipe.
   mut pipe_rhs : Bool
+  // Set while parsing a derivation, where `by` starts a hint rather than
+  // multiplying: `= 4x by expand`.
+  mut in_derive : Bool
 }
 
 ///|
@@ -335,7 +373,12 @@ fn Parser::expect(self : Parser, op : String) -> Unit raise LangError {
 
 ///|
 pub fn parse_program(src : String) -> Array[Stmt] raise LangError {
-  let p : Parser = { toks: tokenize(src), pos: 0, pipe_rhs: false }
+  let p : Parser = {
+    toks: tokenize(src),
+    pos: 0,
+    pipe_rhs: false,
+    in_derive: false,
+  }
   let out : Array[Stmt] = []
   for ;; {
     while p.peek() == TNewline || p.is_op(";") {
@@ -360,6 +403,39 @@ pub fn parse_program(src : String) -> Array[Stmt] raise LangError {
 
 ///|
 fn Parser::parse_statement(self : Parser) -> StmtKind raise LangError {
+  match (self.peek(), self.peek_at(1), self.peek_at(2)) {
+    (TIdent("derive"), next, _) if starts_keyword_form(next) =>
+      return self.parse_derive(None)
+    (TIdent(name), TOp("="), TIdent("derive")) if !(self.peek_at(3)
+      is (TOp("=" | ":=" | ";") | TNewline | TEof)) => {
+      if !assignable_locally(name) {
+        raise self.fail("cannot assign to the constant '\{name}'")
+      }
+      self.advance() |> ignore
+      self.advance() |> ignore
+      return self.parse_derive(Some(name))
+    }
+    (TIdent("goal"), next, _) if starts_keyword_form(next) => {
+      self.advance() |> ignore
+      let e = self.parse_expr()
+      guard e is ABin(op, _, _) && derive_rels.contains(op) else {
+        raise self.fail(
+          "goal expects a relation, as in goal sin(2x) = 2 sin(x) cos(x)",
+        )
+      }
+      return Goal(e)
+    }
+    (TIdent("assume"), next, _) if starts_keyword_form(next) => {
+      self.advance() |> ignore
+      let facts = [self.parse_expr()]
+      while self.is_op(",") {
+        self.advance() |> ignore
+        facts.push(self.parse_expr())
+      }
+      return Assume(facts)
+    }
+    _ => ()
+  }
   let start = self.pos
   let e = match (self.peek(), self.peek_at(1)) {
     (TIdent(_), TOp("->")) => self.parse_expr()
@@ -443,6 +519,102 @@ fn Parser::parse_statement(self : Parser) -> StmtKind raise LangError {
     }
   } else {
     ExprStmt(e)
+  }
+}
+
+///|
+/// Whether the token after `derive`, `goal` or `assume` makes it the start
+/// of that statement rather than a name: `derive = 3` assigns a variable.
+fn starts_keyword_form(next : Tok) -> Bool {
+  !(next
+  is (TOp("=" | ":=" | ";" | "+=" | "-=" | "*=" | "/=" | ")" | ",")
+  | TNewline
+  | TEof))
+}
+
+///|
+/// The relations a derivation's steps may use.
+let derive_rels : Array[String] = ["=", "<", "<=", ">", ">=", "<=>"]
+
+///|
+/// derive e
+///   = e' by hint
+///   = e''
+///
+/// The first line may hold a relation, as in `derive a = b`, which is
+/// read as the start `a` and a first step `= b`, unless the steps that
+/// follow use <=>: then it is an equation and the start of the chain.
+fn Parser::parse_derive(
+  self : Parser,
+  name : String?,
+) -> StmtKind raise LangError {
+  let first_line = self.toks[self.pos].line
+  self.advance() |> ignore
+  self.in_derive = true
+  let first = self.parse_expr()
+  let first_hint = self.parse_hint()
+  let steps : Array[DStep] = []
+  for ;; {
+    let save = self.pos
+    while self.peek() == TNewline {
+      self.advance() |> ignore
+    }
+    let line = self.toks[self.pos].line
+    match self.peek() {
+      TOp(op) if derive_rels.contains(op) || op == "==" => {
+        self.advance() |> ignore
+        let e = self.parse_expr()
+        let rel = if op == "==" { "=" } else { op }
+        // `= b = c` on one line: two steps.
+        let (e, more) = match e {
+          ABin(r, l, x) if rel != "<=>" && derive_rels.contains(r) =>
+            (l, Some((r, x)))
+          _ => (e, None)
+        }
+        match more {
+          Some((r, x)) => {
+            steps.push({ rel, expr: e, hint: None, line, })
+            steps.push({ rel: r, expr: x, hint: self.parse_hint(), line, })
+          }
+          None => steps.push({ rel, expr: e, hint: self.parse_hint(), line, })
+        }
+      }
+      _ => {
+        self.pos = save
+        break
+      }
+    }
+  }
+  self.in_derive = false
+  let equations = steps.length() > 0 && steps[0].rel == "<=>"
+  let start = match first {
+    ABin(op, l, r) if !equations && derive_rels.contains(op) && op != "<=>" => {
+      steps.insert(0, { rel: op, expr: r, hint: first_hint, line: first_line, })
+      l
+    }
+    _ => {
+      if first_hint is Some(_) {
+        raise self.fail("`by` goes after a step, as in = (x + 1)^2 by factor")
+      }
+      first
+    }
+  }
+  if steps.is_empty() {
+    raise self.fail(
+      "derive expects steps, each on its own line starting with =, as in\n  derive (x + 1)^2\n    = x^2 + 2x + 1",
+    )
+  }
+  Derive(name, start, steps)
+}
+
+///|
+/// `by hint` after a step, if there is one.
+fn Parser::parse_hint(self : Parser) -> Ast? raise LangError {
+  if self.peek() == TIdent("by") {
+    self.advance() |> ignore
+    Some(self.parse_postfix())
+  } else {
+    None
   }
 }
 
@@ -678,6 +850,9 @@ fn Parser::starts_implicit(self : Parser) -> Bool {
   // `and` and `or` between two operands are operators, not factors, and
   // keywords are not factors either: [k^2 for k in xs if k > 1].
   if self.peek() is TIdent("and" | "or" | "if" | "for" | "in" | "else") {
+    return false
+  }
+  if self.in_derive && self.peek() is TIdent("by") {
     return false
   }
   match (self.prev(), self.peek()) {
@@ -1070,6 +1245,10 @@ fn Parser::parse_block_stmt(self : Parser) -> Ast raise LangError {
     Assign(name, rhs) => bind(name, rhs)
     FnDef(name, params, body) => bind(name, ALambda(params, body))
     ExprStmt(e) => e
+    Derive(_, _, _) | Goal(_) | Assume(_) =>
+      raise self.fail(
+        "derive, goal and assume are statements of a cell, not of a block",
+      )
   }
 }
 

@@ -8,6 +8,9 @@ fn run(src : String) -> String {
         Value(v) => out.push(@expr.to_text(v))
         Assigned(n, v) => out.push("\{n} := \{@expr.to_text(v)}")
         Defined(n, ps, v) => out.push("\{n}(\{ps.join(", ")}) := \{@expr.to_text(v)}")
+        Derived(d) => out.push(show_derivation(s, d))
+        Assumed(fs) => out.push("assume " + fs.map(@expr.to_text).join(", "))
+        GoalStated(i) => out.push("goal #\{i}")
       }
     }
   } catch {
@@ -15,7 +18,49 @@ fn run(src : String) -> String {
     @lang.EvalError(msg) => out.push("error: \{msg}")
     e => out.push("other: \{e}")
   }
+  for i, g in s.cell_goals() {
+    out.push(
+      "goal #\{i}: \{g.status}" +
+      (match g.gap {
+        Some(x) => " gap " + @expr.to_text(x)
+        None => ""
+      }) +
+      (if g.note == "" { "" } else { " (" + g.note + ")" }),
+    )
+  }
   out.join("\n")
+}
+
+///|
+fn show_derivation(s : @lang.Session, d : @lang.Derivation) -> String {
+  let _ = s
+  let lines = ["derive " + @expr.to_text(d.start)]
+  for st in d.steps {
+    let c = st.check
+    let mut line = "  \{st.rel} \{@expr.to_text(st.expr)}  [\{c.verdict.name()}"
+    if c.how != "" {
+      line = line + " " + c.how
+    }
+    if c.points > 0 {
+      line = line + " \{c.points} points"
+    }
+    if c.at.length() > 0 {
+      line = line +
+        " at " +
+        c.at.map(p => "\{p.0} = \{@expr.to_text(p.1)}").join(", ")
+    }
+    if c.conditions.length() > 0 {
+      line = line + " if " + c.conditions.map(@expr.to_text).join(", ")
+    }
+    if c.used.length() > 0 {
+      line = line + " using " + c.used.map(@expr.to_text).join(", ")
+    }
+    if c.suggest.length() > 0 {
+      line = line + " holds if " + c.suggest.map(@expr.to_text).join(", ")
+    }
+    lines.push(line + "]")
+  }
+  lines.join("\n")
 }
 
 ///|

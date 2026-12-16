@@ -626,9 +626,10 @@ fn bf_eval(e : Expr, p : Int) -> BF raise BigFloatError {
         raise BigFloatError("0 to a power <= 0")
       }
       if bv.sign() < 0 {
-        // A real root of a negative number: an odd denominator.
+        // A real root of a negative number: an odd denominator. With
+        // principal_roots, the power is the principal (complex) value.
         match x {
-          Num(q) if !q.den().is_even() => {
+          Num(q) if !q.den().is_even() && !principal_roots.val => {
             let v = bf_exp(bf_mul(xv, bf_log(bv.neg(), w), w), p)
             return if q.num().is_even() { v } else { v.neg() }
           }
@@ -797,6 +798,12 @@ fn high_value(e : Expr, d : Int) -> Expr raise BigFloatError {
   }
   raise BigFloatError("could not compute \{d} correct digits")
 }
+
+///|
+/// When set, a negative number to a fractional power is not real, as in
+/// the rest of the system ((-8)^(1/3) is 1 + sqrt(3)*I), instead of the
+/// real root that numeric evaluation gives for an odd denominator.
+pub let principal_roots : Ref[Bool] = { val: false }
 
 ///|
 /// N(e, digits): closed parts of e to the given number of significant
@@ -985,4 +992,16 @@ pub fn decimal_approximation(
   } else {
     @num.Rational::new(v.m, pow10(-v.e))
   }
+}
+
+///|
+/// The real value of a closed expression, computed once with p working
+/// digits, as (sign, decimal magnitude): |e| is in [10^(mag - 1), 10^mag),
+/// and the sign is 0 for 0. Raises when e has no real value, such as the
+/// square root of a negative number, or a function the bigfloat code does
+/// not know. Used by the derivation checker to test that a difference
+/// vanishes to many digits.
+pub fn real_estimate(e : Expr, p : Int32) -> (Int32, Int32) raise BigFloatError {
+  let v = bf_eval(e, p)
+  (v.sign(), v.mag())
 }
