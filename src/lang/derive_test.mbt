@@ -281,3 +281,31 @@ test "derive: substitution there and back, a sum the CAS cannot do" {
     ),
   )
 }
+
+///|
+test "derive: the quadratic formula by completing the square" {
+  inspect(
+    run(
+      (
+        #|derive x*(x - 2) = 0 <=> x - 2 = 0
+        #|assume a != 0
+        #|derive a x^2 + b x + c = 0
+        #|  <=> x^2 + (b/a) x + c/a = 0
+        #|  <=> (x + b/(2a))^2 = (b^2 - 4a c)/(4a^2)
+        #|  <=> x + b/(2a) = sqrt(b^2 - 4a c)/(2a) or x + b/(2a) = -sqrt(b^2 - 4a c)/(2a)
+        #|  <=> x = (-b + sqrt(b^2 - 4a c))/(2a) or x = (-b - sqrt(b^2 - 4a c))/(2a)
+      ),
+    ),
+    content=(
+      #|derive x*(x - 2) = 0
+      #|  <=> x - 2 = 0  [wrong solutions at x = 0]
+      #|assume a != 0
+      #|derive a*x^2 + b*x + c = 0
+      #|  <=> x^2 + b*x/a + c/a = 0  [proved nonzero factor using a != 0]
+      #|  <=> (x + b/(2*a))^2 = (b^2 - 4*a*c)/(4*a^2)  [proved algebra]
+      #|  <=> or(x + b/(2*a) = sqrt(b^2 - 4*a*c)/(2*a), x + b/(2*a) = -sqrt(b^2 - 4*a*c)/(2*a))  [proved algebra]
+      #|  <=> or(x = (-b + sqrt(b^2 - 4*a*c))/(2*a), x = (-b - sqrt(b^2 - 4*a*c))/(2*a))  [proved algebra]
+
+    ),
+  )
+}

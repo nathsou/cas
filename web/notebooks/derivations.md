@@ -158,6 +158,17 @@ derive x^2 = 2x
   <=> x = 2
 ```
 
+The quadratic formula, by completing the square. Dividing by $a$ keeps the solutions only because $a \neq 0$, so that is assumed; the first step says it used it.
+
+```cas
+assume a != 0
+derive a x^2 + b x + c = 0
+  <=> x^2 + (b/a) x + c/a = 0
+  <=> (x + b/(2a))^2 = (b^2 - 4a c)/(4a^2)
+  <=> x + b/(2a) = sqrt(b^2 - 4a c)/(2a) or x + b/(2a) = -sqrt(b^2 - 4a c)/(2a)
+  <=> x = (-b + sqrt(b^2 - 4a c))/(2a) or x = (-b - sqrt(b^2 - 4a c))/(2a)
+```
+
 ## Naming results
 
 A derivation can be named. When all its steps hold, the name stores the relation from its start to its end, and later steps can cite it with `by`.

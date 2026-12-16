@@ -856,6 +856,13 @@ fn check_equivalent(a : Expr, b : Expr, ctx : Assumptions) -> StepResult {
   if ratio.is_number() && !ratio.is_zero() {
     return result(Proved, "algebra")
   }
+  // A factor that is never zero, such as a with a != 0 assumed, or
+  // x^2 + 1: multiplying by it keeps the solutions.
+  if !has_inert(ratio) &&
+    (ctx.sign_of(ratio) is (Pos | Neg | NonZero)) &&
+    (ctx.sign_of(@expr.div(@expr.one, ratio)) is (Pos | Neg | NonZero)) {
+    return result(Proved, "nonzero factor")
+  }
   let (_, dp) = canonical(p).numer_denom()
   let (_, dq) = canonical(q).numer_denom()
   if dp.is_number() &&
@@ -908,7 +915,6 @@ fn check_equivalent(a : Expr, b : Expr, ctx : Assumptions) -> StepResult {
       _ => ()
     }
   }
-  let _ = ctx
   with_reason(result(Unknown, ""), "could not compare the solution sets")
 }
 
