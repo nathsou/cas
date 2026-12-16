@@ -36,7 +36,7 @@ The steps can also be written on one line: `derive a = b = c`.
 ✓ = x*e^x - e^x   [proved (d/dx, up to a constant)]
 > derive sum(k, k, 1, n) = n*(n + 1)/2
   Sum(k, k, 1, n)
-✓ = n*(n + 1)/2   [proved (telescoping · algebra)]
+✓ = n*(n + 1)/2   [proved (telescoping)]
 ```
 
 **Integrals, derivatives, sums, products and limits** stay unevaluated in a derivation, so that each step can rewrite them: `int(x e^x, x)` is the integral itself, not its value. Use `hold` to keep a call unevaluated elsewhere, and `release` to evaluate it.
