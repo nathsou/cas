@@ -316,6 +316,35 @@ fn Session::lazy_builtin(
     return None
   }
   match name {
+    "hold" => {
+      if args.length() != 1 {
+        raise EvalError("hold expects one expression, as in hold(integrate(x^2, x))")
+      }
+      let before = self.hold
+      self.hold = true
+      let v = match args[0] {
+        // The call itself stays inert, whatever it is.
+        ACall(n, xs) if !self.funcs.contains(n) && n != "if" =>
+          Expr::Fn(
+            n,
+            self.eval_args(xs, env) catch {
+              e => {
+                self.hold = before
+                raise e
+              }
+            },
+          )
+        a =>
+          self.eval(a, env) catch {
+            e => {
+              self.hold = before
+              raise e
+            }
+          }
+      }
+      self.hold = before
+      return Some(v)
+    }
     "help" => {
       if args.length() == 0 {
         let groups : Array[String] = []
@@ -662,6 +691,10 @@ fn Session::builtin(
     "simplify" => {
       arity(name, a, 1, 1)
       thread(a[0], @calc.simplify)
+    }
+    "release" => {
+      arity(name, a, 1, 1)
+      self.release(a[0])
     }
     "cancel" => {
       arity(name, a, 1, 1)

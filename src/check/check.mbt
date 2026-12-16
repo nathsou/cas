@@ -320,9 +320,24 @@ fn zero_test_sides(
     if canonical(d).is_zero() {
       return result(Proved, label.unwrap_or("algebra"))
     }
+    // A sum against a closed form: telescoping proves it, even when the
+    // CAS finds no closed form itself.
+    for pair in [(a, b), (b, a)] {
+      if pair.0 is Fn("Sum", [f, Sym(k), lo, hi]) &&
+        !has_inert(pair.1) &&
+        telescopes(pair.1, f, k, lo, hi, ctx) {
+        return result(Proved, label.unwrap_or("telescoping"))
+      }
+    }
     let (ra, ca, ma) = release(a, ctx)
     let (rb, cb, mb) = release(b, ctx)
-    let z = zero_test_sides(@expr.sub(ra, rb), ra, rb, ctx, label)
+    let rd = @expr.sub(ra, rb)
+    // What could not be evaluated stays inert: compared as it is.
+    let z = if has_inert(rd) {
+      zero_test_full(rd, ra, rb, ctx, label)
+    } else {
+      zero_test_sides(rd, ra, rb, ctx, label)
+    }
     let methods = (ma + mb).filter(m => m != "")
     let note = if methods.is_empty() { "" } else { methods.join(", ") }
     if !(ca && cb) && z.verdict == Proved {
@@ -475,9 +490,13 @@ fn numeric_confirms(d : Expr, a : Expr, b : Expr, ctx : Assumptions) -> Bool {
 }
 
 ///|
+/// The fewest points of agreement for a plausible step.
+let min_points = 3
+
+///|
 /// Stage 4: d evaluated at sample points.
 fn numeric(d : Expr, a : Expr, b : Expr, ctx : Assumptions) -> StepResult {
-  let vars = step_symbols(@expr.add([d, a, b]))
+  let vars = step_symbols(Expr::List([d, a, b]))
   let complex = vars.iter().any(x => ctx.is_complex(x))
   let points = sample_points_for(ctx, vars, max_candidates)
   if points.is_empty() {
@@ -525,6 +544,17 @@ fn numeric(d : Expr, a : Expr, b : Expr, ctx : Assumptions) -> StepResult {
       result(Unknown, "numeric"),
       "undefined at every sample point",
     )
+  }
+  // Agreement at one or two points, where the sides are defined, says
+  // little.
+  if good < min_points {
+    return {
+      ..with_reason(
+        result(Unknown, "numeric"),
+        "defined at only \{good} sample \{if good == 1 { "point" } else { "points" }}",
+      ),
+      points: good,
+    }
   }
   { ..result(Plausible, "numeric"), points: good, }
 }
@@ -716,7 +746,7 @@ fn check_order(
     }
   }
   // Numeric.
-  let vars = step_symbols(@expr.add([g, a, b]))
+  let vars = step_symbols(Expr::List([g, a, b]))
   if vars.iter().any(x => ctx.is_complex(x)) {
     return with_reason(
       result(Unknown, ""),
@@ -959,6 +989,8 @@ fn restricts_domain(e : Expr) -> Bool {
   match e {
     Fn("log" | "ln" | "asin" | "acos" | "acosh" | "atanh" | "sqrt", _) => true
     Pow(_, Num(q)) if !q.is_integer() => true
+    // A power with a variable exponent, such as (-1)^n.
+    Pow(b, x) if !(x is Num(_)) && !(b is Const("E")) => true
     _ => e.args().iter().any(restricts_domain)
   }
 }
@@ -970,7 +1002,7 @@ fn domain_mismatches(
   b : Expr,
   ctx : Assumptions,
 ) -> Array[Map[String, Expr]] {
-  let vars = step_symbols(@expr.add([a, b]))
+  let vars = step_symbols(Expr::List([a, b]))
   let out : Array[Map[String, Expr]] = []
   for m in sample_points_for(ctx, vars, 24) {
     let da = !(evaluate(@expr.subs_map(a, m), false) is (Undefined | Opaque))
@@ -988,7 +1020,7 @@ fn domain_mismatches(
 /// conditions returned restrict the symbols so that the two domains agree
 /// at every sample point: a > 0 here.
 fn domain_conditions(a : Expr, b : Expr, ctx : Assumptions) -> Array[Expr] {
-  let vars = step_symbols(@expr.add([a, b]))
+  let vars = step_symbols(Expr::List([a, b]))
   if vars.iter().any(x => ctx.is_complex(x)) ||
     !(restricts_domain(a) || restricts_domain(b)) {
     return []
@@ -1009,6 +1041,7 @@ fn domain_conditions(a : Expr, b : Expr, ctx : Assumptions) -> Array[Expr] {
         Expr::Rel(">", Sym(x), @expr.zero),
         Rel(">=", Sym(x), @expr.zero),
         Rel("!=", Sym(x), @expr.zero),
+        Fn("member", [Sym(x), Sym("Integers")]),
       ] {
       let t = trial.copy()
       if t.add(c) is Some(_) {
@@ -1046,7 +1079,7 @@ fn suggestions(
   hint : Hint?,
   ctx : Assumptions,
 ) -> Array[Expr] {
-  let vars = step_symbols(@expr.add([a, b])).filter(x => !ctx.is_complex(x))
+  let vars = step_symbols(Expr::List([a, b])).filter(x => !ctx.is_complex(x))
   if vars.length() > 3 {
     return []
   }

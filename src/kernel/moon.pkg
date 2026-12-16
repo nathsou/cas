@@ -4,6 +4,7 @@ import {
   "nathsou/cas/num",
   "nathsou/cas/expr",
   "nathsou/cas/lang",
+  "nathsou/cas/check",
 }
 
 options(
@@ -15,6 +16,7 @@ options(
     "js": {
       "exports": [
         "kernel_eval",
+        "kernel_check",
         "kernel_reset",
         "kernel_analyze",
         "kernel_complete",
@@ -29,6 +31,7 @@ options(
     "wasm-gc": {
       "exports": [
         "kernel_eval",
+        "kernel_check",
         "kernel_reset",
         "kernel_analyze",
         "kernel_complete",

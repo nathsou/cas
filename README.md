@@ -88,7 +88,7 @@ The workflow in [`.github/workflows/pages.yml`](.github/workflows/pages.yml) pub
 
 ### Examples
 
-**All notebooks** (and the ⌘K palette) has thirteen example notebooks, each of which opens as a notebook of its own and runs: a short tour, then introductions to calculus, linear algebra, complex analysis (a tour of the tools, and a second notebook that builds the subject from scratch, starting from pairs of real numbers), finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series and iteration and chaos, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). Opening an example again returns to the notebook it made. A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/).
+**All notebooks** (and the ⌘K palette) has fourteen example notebooks, each of which opens as a notebook of its own and runs: a short tour, then introductions to calculus, linear algebra, complex analysis (a tour of the tools, and a second notebook that builds the subject from scratch, starting from pairs of real numbers), finding roots numerically, primes and cryptography, probability and Monte Carlo, differential equations, Fourier series, iteration and chaos, and checked derivations, and two notebooks on computing π, by geometry (Archimedes' polygons, lattice points, Buffon's needle) and by algorithms (Machin, Ramanujan, Chudnovsky, Gauss–Legendre). Opening an example again returns to the notebook it made. A link ending in `#example=<name>` opens one directly, such as `#example=pi-algorithms`. They are Markdown files in [`web/notebooks/`](web/notebooks/).
 
 ## The language
 
@@ -202,11 +202,39 @@ Floats print with a decimal point (`2.0`) so that you can tell them from exact n
 | Combinatorics | `permutations` `combinations` `subsets` `tuples` `cartesian` `stirling1` `stirling2` `bell` `catalan` `partitions` `integer_partitions` `multinomial` `subfactorial` `factorial2` `pochhammer` `falling_factorial` `harmonic` |
 | Plots | `plot` `listplot` `cplot` (domain colouring) |
 | Control | `if` `and` `or` `not` `nest` `nestlist` `while` `maxsteps` |
+| Derivations | `derive` `goal` `assume` `by` (statements) `hold` `release` |
 | Other | `latex` `text` `clear` `help` |
 
 Every function has a short entry in [`src/lang/docs.mbt`](src/lang/docs.mbt). That one table feeds completion, signature help, the index of the notebook's **Reference** pane, `help(name)` and the REPL's `??name`, and the end-to-end tests check that every function the evaluator accepts appears in it and that each example runs.
 
 The reference manual is in [`web/reference/`](web/reference/), one Markdown file per topic, with a page for each function: about 200 pages and 1300 examples. The notebook's Reference pane shows it, and the REPL's `?name` prints a page as plain text. Each example block records the inputs and the outputs the kernel gave, and `node scripts/reference.mjs` runs them again and reports any output that changed, so the manual cannot drift from the kernel (`--update` records the new outputs).
+
+## Checked derivations
+
+A derivation is a chain of steps that the kernel checks one by one, for working through a proof or a calculation by hand:
+
+```
+goal int(x e^x, x) = (x - 1) e^x
+derive int(x e^x, x)
+  = x e^x - int(e^x, x)   by parts(u = x)
+  = x e^x - e^x
+```
+
+```
+goal Integral(x*e^x, x) = (x - 1)*e^x: reached
+  Integral(x*e^x, x)
+✓ = x*e^x - Integral(e^x, x)   by parts(u = x)   [proved (by parts · d/dx)]
+✓ = x*e^x - e^x   [proved (d/dx, up to a constant)]
+```
+
+- **Steps** start with `=`, `<`, `<=`, `>`, `>=`, or `<=>` between equations, and can end with `by` and a reason: a method (`expand`, `factor`, `trigsimp`…), `parts(u = …)`, `subs(u = …)`, or the name of an earlier result. Integrals, derivatives, sums, products and limits stay unevaluated in a derivation, so that each step can rewrite them.
+- **Verdicts.** Each step is ✓ proved, ≈ plausible (equal at sample points to 40 digits, without a proof), ✗ wrong (with a point where the sides differ, and a fact that would make the step hold, such as `x >= 0`), or ? unknown. A step that holds only where its sides are defined carries a condition, such as `if x - 1 != 0` after a cancellation.
+- **How a step is checked**, in order: certificates for the inert forms (an antiderivative is checked by differentiating it, a closed form of a sum by telescoping, a definite integral through an antiderivative and numerically), the canonical form of the difference of the two sides, rewrites (trigonometric, exponential, powers, and those the assumptions allow), each confirmed numerically, and last a numeric test with high-precision floats at sample points chosen to satisfy the assumptions. Inequalities are proved from the sign of the difference, and `<=>` steps by comparing the solutions.
+- **`assume`** states facts for the rest of the cell: bounds (`x > 0`, `0 < t <= 1`), `n != 0` and membership (`n in Integers`). Steps say which facts they used.
+- **`goal a = b`** states where a derivation of the same cell should arrive. The cell reports it reached, or the gap that remains, with the step that closes it when the gap is 0.
+- **`r = derive …`** stores the relation from the start to the end of the chain when every step holds, so that later steps can cite it with `by r`.
+
+In the notebook, steps are marked in the margin, a wrong step is underlined in the editor with its counterexample under it, a suggested fact or closing step is one click away, and the outline lists the goals with their status. A cell with a derivation is checked as you type, without running it. The checker is an assistant rather than a proof kernel: proved means that algebra, a certificate or a rewrite agrees, under the stated assumptions. The *Checked derivations* example notebook and the *Derivations* topic of the reference manual show it at work.
 
 ## How it works
 
@@ -217,6 +245,7 @@ src/
   poly/     recursive dense polynomials, gcd, square-free and full factoring, partial fractions
   calc/     derivatives, series, limits, integrals, sums, simplification
   solve/    equations and systems, numerical roots, linear algebra
+  check/    the derivation checker: certificates, rewrites, assumptions, numeric tests
   lang/     parser and evaluator for the notebook language
   kernel/   JSON protocol exported to JavaScript and WebAssembly
 web/        notebook (app.js), plots (plot.js), worker (worker.js), kernel loaders
@@ -319,7 +348,7 @@ The unit tests run on the JavaScript target: under `moon test --target wasm-gc`,
 
 ## Limitations
 
-- Symbols are treated as complex in general. `re`, `im`, `conjugate`, `abs` and `arg` only evaluate for numbers and stay unevaluated on symbols, while `expand_complex`, `is_analytic` and `exp_to_trig` assume that symbols are real. There is no system of assumptions such as `x > 0`.
+- Symbols are treated as complex in general. `re`, `im`, `conjugate`, `abs` and `arg` only evaluate for numbers and stay unevaluated on symbols, while `expand_complex`, `is_analytic` and `exp_to_trig` assume that symbols are real. Assumptions such as `x > 0` (`assume`) apply to checking derivations only; other functions do not use them.
 - `integrate` is heuristic rather than a full Risch algorithm. It returns the integral unevaluated when it finds no antiderivative, for example for `1/(x^4 + 1)`, whose denominator only factors over an algebraic extension.
 - `solve` handles polynomials up to degree 4 in radicals, equations that reduce to them, and systems through resultants and linear algebra. For anything else, use `nsolve` or `roots`.
 - Floating-point numbers are IEEE doubles. `N(e, digits)` computes to any number of digits; special functions such as `gamma` and `zeta` only at real arguments.

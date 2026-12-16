@@ -302,6 +302,9 @@ let doc_source : String =
   #|besseli(nu: expr, x: expr) | Modified Bessel function of the first kind I_ν(x). | N(besseli(0, 1)) |
   #|besselk(nu: expr, x: expr) | Modified Bessel function of the second kind K_ν(x). | N(besselk(0, 1)) |
   #|bernoulli(n: integer) | Bernoulli number B_n, with B_1 = -1/2. | bernoulli(10) |
+  #|# Derivations
+  #|hold(e: expr) | Keep a call unevaluated: hold(integrate(x^2, x)) is the integral itself. Inside derive, integrate, diff, sum, product and limit are held already. | hold(integrate(x e^x, x)) |
+  #|release(e: expr) | Evaluate the held calls in e: Integral, Derivative, Sum, Product and Limit, and calls kept by hold. | release(hold(integrate(x e^x, x))) |
   #|# Plots
   #|plot(f: expr | list, x: symbol, a?: number, b?: number) | Plot from a to b; give a list to draw several functions. | plot(sin(x), x, -pi, pi) |
   #|listplot(points: list) | Plot a list of values, of [x, y] pairs, or of complex numbers as points of the plane. | listplot(primes(100)) | scatter

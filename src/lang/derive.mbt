@@ -7,6 +7,8 @@
 pub(all) struct DerivedStep {
   rel : String
   expr : Expr
+  // The step as written, for showing it.
+  source : Ast
   line : Int32
   // The hint as written after `by`, or "".
   hint : String
@@ -18,6 +20,7 @@ pub(all) struct DerivedStep {
 pub(all) struct Derivation {
   name : String?
   start : Expr
+  start_source : Ast
   steps : Array[DerivedStep]
   // The relation between the first and last expressions, if the steps
   // compose: = when all are =, <= when they go up, and so on.
@@ -44,6 +47,8 @@ pub(all) struct ChainEnd {
 /// A goal of the cell being run.
 pub(all) struct GoalState {
   target : Expr
+  // The goal as written.
+  source : Ast
   line : Int32
   // open, reached, or plausible (reached, with some step only plausible).
   mut status : String
@@ -250,7 +255,7 @@ fn Session::run_derive(
       )
     }
     let check = @check.check_step(s.rel, prev, e, hint, self.assumptions)
-    steps.push({ rel: s.rel, expr: e, line: s.line, hint: text, check, })
+    steps.push({ rel: s.rel, expr: e, source: s.expr, line: s.line, hint: text, check })
     prev = e
   }
   let relation = @check.compose(steps.map(s => s.rel))
@@ -315,7 +320,7 @@ fn Session::run_derive(
       }
     None => ()
   }
-  { name, start, steps, relation, goal, backward, stored, }
+  { name, start, start_source: start_ast, steps, relation, goal, backward, stored }
 }
 
 ///|
@@ -394,6 +399,7 @@ fn Session::run_goal(
   }
   self.goals.push({
     target: e,
+    source: a,
     line,
     status: "open",
     gap: None,

@@ -149,7 +149,14 @@ struct CompiledFn {
 /// Builtins that see their arguments unevaluated (see `lazy_builtin`).
 fn is_lazy_name(name : String) -> Bool {
   match name {
-    "help" | "clear" | "unset" | "seq" | "table" | "sum" | "product" => true
+    "help"
+    | "clear"
+    | "unset"
+    | "seq"
+    | "table"
+    | "sum"
+    | "product"
+    | "hold" => true
     _ => false
   }
 }

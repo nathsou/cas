@@ -1447,7 +1447,7 @@ fn Session::call_other(
     }
   }
   // In a derivation, calculus stays inert: integrate(f, x) is Integral(f, x).
-  if self.hold {
+  if self.hold && is_held_name(name) {
     match held_form(name, self.eval_args(args, env)) {
       Some(v) => return v
       None => ()

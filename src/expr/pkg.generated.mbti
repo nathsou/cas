@@ -2,6 +2,7 @@
 package "nathsou/cas/expr"
 
 import {
+  "moonbitlang/core/ref",
   "nathsou/cas/num",
 }
 
@@ -88,6 +89,8 @@ pub let infinity : Expr
 
 pub fn is_free_of(Expr, Expr) -> Bool
 
+pub let keep_term_order : @ref.Ref[Bool]
+
 pub fn layout(Expr) -> Box
 
 pub fn log(Expr) -> Expr
@@ -117,6 +120,8 @@ pub let pi_double : Double
 pub fn pi_multiple(Expr) -> @num.Rational?
 
 pub fn pow(Expr, Expr) -> Expr
+
+pub let principal_roots : @ref.Ref[Bool]
 
 pub fn rational_pow(@num.Rational, @num.Rational) -> Expr
 

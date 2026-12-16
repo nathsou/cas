@@ -101,6 +101,7 @@ pub(all) struct DStep {
 pub(all) struct Derivation {
   name : String?
   start : @expr.Expr
+  start_source : Ast
   steps : Array[DerivedStep]
   relation : String?
   goal : Int32?
@@ -111,6 +112,7 @@ pub(all) struct Derivation {
 pub(all) struct DerivedStep {
   rel : String
   expr : @expr.Expr
+  source : Ast
   line : Int32
   hint : String
   check : @check.StepResult
@@ -130,6 +132,7 @@ pub(all) struct FnDoc {
 
 pub(all) struct GoalState {
   target : @expr.Expr
+  source : Ast
   line : Int32
   mut status : String
   mut gap : @expr.Expr?

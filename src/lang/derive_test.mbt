@@ -186,12 +186,98 @@ test "derive: definite integral and sums" {
       #|derive Integral(x^2, x, 0, 1)
       #|  = 1/3  [proved antiderivative · algebra]
       #|derive Sum(k, k, 1, n)
-      #|  = n*(n + 1)/2  [proved telescoping · algebra]
+      #|  = n*(n + 1)/2  [proved telescoping]
       #|derive Sum(k, k, 1, n)
       #|  = n^2/2  [wrong telescoping · numeric at n = 1]
       #|assume member(n, Integers)
       #|derive cos(pi*n)
       #|  = (-1)^n  [proved using assumptions using member(n, Integers)]
+
+    ),
+  )
+}
+
+///|
+/// False steps, common slips among them: none may be proved. Some are
+/// true under a condition, which may show as plausible with it, never as
+/// proved.
+test "derive: false steps are never proved" {
+  let corpus = [
+    "derive (a + b)^2 = a^2 + b^2", "derive sqrt(a + b) = sqrt(a) + sqrt(b)",
+    "derive sqrt(x^2) = x", "derive (x^2)^(1/2) = x", "derive (x^3)^(1/3) = x",
+    "derive log(a + b) = log(a)*log(b)", "derive log(a*b) = log(a)*log(b)",
+    "derive exp(a + b) = exp(a) + exp(b)", "derive sin(2x) = 2 sin(x)",
+    "derive sin(x + y) = sin(x) + sin(y)", "derive cos(x)^2 - sin(x)^2 = 1",
+    "derive 1/(a + b) = 1/a + 1/b", "derive (a + b)/(a + c) = b/c",
+    "derive x^(1/3) = -(-x)^(1/3)", "derive (-8)^(1/3) = -2",
+    "derive sin(a) = sin(b)", "derive x - y = x + y", "derive a*b = b*a + 1",
+    "derive asin(sin(x)) = x", "derive atan(tan(x)) = x", "derive exp(log(x)) = x + 0*log(x) + 1",
+    "derive abs(x + y) = abs(x) + abs(y)", "derive (x*y)^(1/2) = x^(1/2) + y^(1/2)",
+    "derive diff(x^3, x) = 3x^3", "derive diff(sin(x)*cos(x), x) = cos(x)*(-sin(x))",
+    "derive integrate(x^2, x) = x^3", "derive integrate(1/x, x) = 1/x^2",
+    "derive integrate(x*e^x, x) = x*e^x", "derive integrate(x^2, x, 0, 1) = 1/2",
+    "derive sum(k, k, 1, n) = n^2/2", "derive sum(2^k, k, 0, n) = 2^n - 1",
+    "derive sum(1/(k*(k + 1)), k, 1, n) = 1", "derive cos(n*pi) = 1",
+    "derive x^2 + 1 >= 2x + 1", "derive x^2 >= x", "derive sin(x) <= x",
+    "derive 2x + 3 = 7 <=> x = 3", "derive x^2 = 4 <=> x = 2",
+    "derive x^2 = 2x <=> x = 2", "derive (x - 1)*(x + 1) = 0 <=> x = 1",
+  ]
+  let bad : Array[String] = []
+  for src in corpus {
+    let out = run(src)
+    if out.contains("[proved") {
+      bad.push(out)
+    }
+  }
+  inspect(bad.length(), content="0")
+  if bad.length() > 0 {
+    println(bad.join("\n"))
+  }
+}
+
+///|
+test "derive: several variables and principal roots" {
+  inspect(
+    run(
+      (
+        #|derive sin(a) = sin(b)
+        #|derive x^(1/3) = -(-x)^(1/3)
+        #|derive cos(n*pi) = (-1)^n
+      ),
+    ),
+    content=(
+      #|derive sin(a)
+      #|  = sin(b)  [wrong numeric at a = 0, b = 2]
+      #|derive x^(1/3)
+      #|  = -(-x)^(1/3)  [unknown numeric 1 points]
+      #|derive cos(pi*n)
+      #|  = (-1)^n  [plausible numeric 6 points if member(n, Integers)]
+
+    ),
+  )
+}
+
+///|
+test "derive: substitution there and back, a sum the CAS cannot do" {
+  inspect(
+    run(
+      (
+        #|derive int(2x cos(x^2), x)
+        #|  = int(cos(u), u)   by subs(u = x^2)
+        #|  = sin(u)
+        #|  = sin(x^2)   by subs(u = x^2)
+        #|derive sum(1/(k*(k + 1)), k, 1, n)
+        #|  = 1 - 1/(n + 1)
+      ),
+    ),
+    content=(
+      #|derive Integral(2*x*cos(x^2), x)
+      #|  = Integral(cos(u), u)  [proved substitution u]
+      #|  = sin(u)  [proved d/du, up to a constant]
+      #|  = sin(x^2)  [proved substitution u]
+      #|derive Sum(1/(k*(k + 1)), k, 1, n)
+      #|  = 1 - 1/(n + 1)  [proved telescoping if n + 1 != 0]
+
     ),
   )
 }

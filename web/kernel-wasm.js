@@ -51,9 +51,12 @@ export const {
 
 // A stack overflow traps out of WebAssembly, so it is caught here rather
 // than per statement as in kernel.js; the kernel recovers on the next call.
-export function kernel_eval(src) {
+export function kernel_eval(src) { return guarded(K.kernel_eval, src); }
+export function kernel_check(src) { return guarded(K.kernel_check, src); }
+
+function guarded(f, src) {
   try {
-    return K.kernel_eval(src);
+    return f(src);
   } catch (e) {
     if (!(e instanceof RangeError)) throw e;
     return JSON.stringify({ ok: false, outputs: [], error: { message: 'recursion too deep: the stack ran out. A function whose recursive call is its last step (a tail call) can recurse without limit, and fold, nest and while loop without recursion.' } });

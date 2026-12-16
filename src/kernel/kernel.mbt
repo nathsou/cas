@@ -233,10 +233,16 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
       Some({
         "kind": "assume",
         "line": line,
-        "facts": Json::array(fs.map(f => Json::object(render(f)))),
+        "facts": Json::array(fs.map(fact_json)),
+        "text": str("assume " + fs.map(fact_source).join(", ")),
       })
     GoalStated(i) =>
-      Some({ "kind": "goal", "line": line, "goal": Json::number(i.to_double()) })
+      Some({
+        "kind": "goal",
+        "line": line,
+        "goal": Json::number(i.to_double()),
+        "text": str(goal_text(session.goal(i))),
+      })
   }
 }
 
@@ -249,16 +255,198 @@ fn opt_render(e : Expr?) -> Json {
 }
 
 ///|
+/// An expression as written, unevaluated: sums keep their terms and
+/// calculus calls show as their inert forms.
+fn written(a : @lang.Ast) -> Expr {
+  raw(@lang.quote_ast(a))
+}
+
+///|
+/// Tidies a quoted expression without putting it in canonical form, which
+/// would reorder and combine its terms.
+fn raw(e : Expr) -> Expr {
+  match e {
+    // Flatten a + b + c, and a*b*c, which the syntax nests.
+    Add(ts) => {
+      let out : Array[Expr] = []
+      for x in ts.map(raw) {
+        match x {
+          Add(inner) => out.push_iter(inner.iter())
+          _ => out.push(x)
+        }
+      }
+      Add(out)
+    }
+    Mul([Num(m), Num(b)]) => Num(m * b)
+    Mul([Num(a), Pow(Num(b), Num(m))]) if m.is_minus_one() && !b.is_zero() =>
+      Num(a / b)
+    Mul(fs) => {
+      let out : Array[Expr] = []
+      for x in fs.map(raw) {
+        match x {
+          Mul(inner) if !(inner is [Num(_), ..]) || out.is_empty() =>
+            out.push_iter(inner.iter())
+          _ => out.push(x)
+        }
+      }
+      match out {
+        [Num(m), Num(b), .. rest] => Mul([Num(m * b), ..rest])
+        _ => Mul(out)
+      }
+    }
+    Pow(b, x) => Pow(raw(b), raw(x))
+    Fn(name, args) => {
+      let xs = args.map(raw)
+      match name {
+        "integrate" | "int" | "integral" => Fn("Integral", xs)
+        "diff" | "D" | "derivative" => Fn("Derivative", xs)
+        "sum" if xs.length() == 4 => Fn("Sum", xs)
+        "product" if xs.length() == 4 => Fn("Product", xs)
+        "limit" | "lim" => Fn("Limit", xs)
+        "exp" if xs.length() == 1 => Pow(Const("E"), xs[0])
+        "sqrt" if xs.length() == 1 => Pow(xs[0], @expr.half)
+        _ => Fn(name, xs)
+      }
+    }
+    Rel(op, l, r) => Rel(op, raw(l), raw(r))
+    List(xs) => List(xs.map(raw))
+    Sym("pi" | "π") => Const("pi")
+    Sym("oo" | "∞") => @expr.infinity
+    Sym("I") => @expr.imag
+    _ => e
+  }
+}
+
+///|
+/// Renders an expression as written (see `written`).
+fn render_written(a : @lang.Ast) -> Map[String, Json] {
+  @expr.keep_term_order.val = true
+  let m = render(written(a))
+  @expr.keep_term_order.val = false
+  m
+}
+
+///|
+fn written_text(a : @lang.Ast) -> String {
+  @expr.keep_term_order.val = true
+  let t = @expr.to_text(written(a))
+  @expr.keep_term_order.val = false
+  t
+}
+
+///|
+/// A fact as typed: n in Integers rather than member(n, Integers).
+fn fact_source(f : Expr) -> String {
+  match f {
+    Fn("member", [x, set]) => @expr.to_text(x) + " in " + @expr.to_text(set)
+    _ => @expr.to_text(f)
+  }
+}
+
+///|
 /// A fact as shown and as typed (for inserting an `assume` line).
 fn fact_json(f : Expr) -> Json {
   let m = render(f)
-  m["source"] = str(
-    match f {
-      Fn("member", [x, set]) => @expr.to_text(x) + " in " + @expr.to_text(set)
-      _ => @expr.to_text(f)
+  m["source"] = str(fact_source(f))
+  Json::object(m)
+}
+
+///|
+/// The mark of a verdict in the gutter.
+fn verdict_mark(v : @check.Verdict) -> String {
+  match v {
+    Proved => "✓"
+    Plausible => "≈"
+    Wrong => "✗"
+    Unknown => "?"
+  }
+}
+
+///|
+/// A step's verdict in words: "proved (expand)", "wrong: at x = 0, the
+/// left side is 1 and the right side is 2".
+fn step_note(c : @check.StepResult) -> String {
+  let sb = StringBuilder::new()
+  sb.write_string(c.verdict.name())
+  match c.verdict {
+    Plausible if c.points > 0 =>
+      sb.write_string(" (equal at \{c.points} sample points)")
+    _ =>
+      if c.how != "" &&
+        c.how != "numeric" &&
+        !(c.how == "using assumptions" && c.used.length() > 0) {
+        sb.write_string(" (" + c.how + ")")
+      }
+  }
+  if c.at.length() > 0 {
+    sb.write_string(": at " + c.at.map(p => p.0 + " = " + @expr.to_text(p.1)).join(", "))
+    match (c.left, c.right) {
+      (Some(l), Some(r)) =>
+        sb.write_string(", left \{@expr.to_text(l)}, right \{@expr.to_text(r)}")
+      _ => ()
+    }
+  }
+  if c.reason != "" && c.verdict != Proved {
+    sb.write_string("; " + c.reason)
+  }
+  if c.conditions.length() > 0 {
+    sb.write_string("; if " + c.conditions.map(fact_source).join(", "))
+  }
+  if c.used.length() > 0 {
+    sb.write_string("; using " + c.used.map(fact_source).join(", "))
+  }
+  if c.suggest.length() > 0 {
+    sb.write_string("; holds if " + c.suggest.map(fact_source).join(", "))
+  }
+  sb.to_string()
+}
+
+///|
+/// A derivation as text: the start, then a line per step with its mark.
+fn derive_text(d : @lang.Derivation) -> String {
+  let lines = ["  " + written_text(d.start_source)]
+  for st in d.steps {
+    let hint = if st.hint == "" { "" } else { "   by " + st.hint }
+    lines.push(
+      "\{verdict_mark(st.check.verdict)} \{st.rel} \{written_text(st.source)}\{hint}   [\{step_note(st.check)}]",
+    )
+  }
+  if d.stored {
+    match (d.name, d.relation) {
+      (Some(n), Some(r)) =>
+        lines.push(
+          "\{n}: \{@expr.to_text(d.start)} \{r} \{@expr.to_text(d.steps[d.steps.length() - 1].expr)}",
+        )
+      _ => ()
+    }
+  }
+  lines.join("\n")
+}
+
+///|
+/// A goal and its status, as text.
+fn goal_text(g : @lang.GoalState) -> String {
+  let sb = StringBuilder::new()
+  sb.write_string("goal " + written_text(g.source) + ": ")
+  sb.write_string(
+    match g.status {
+      "reached" => "reached"
+      "plausible" => "reached, with steps only checked numerically"
+      _ => "open"
     },
   )
-  Json::object(m)
+  if g.note != "" {
+    sb.write_string(" (" + g.note + ")")
+  }
+  match (g.gap, g.close) {
+    (_, Some(c)) => sb.write_string("; gap 0, close with = " + @expr.to_text(c))
+    (Some(x), None) => sb.write_string("; gap " + @expr.to_text(x))
+    _ => ()
+  }
+  if g.conditions.length() > 0 {
+    sb.write_string("; if " + g.conditions.map(fact_source).join(", "))
+  }
+  sb.to_string()
 }
 
 ///|
@@ -270,7 +458,8 @@ fn derive_json(d : @lang.Derivation, line : Json) -> Json {
       "rel": str(st.rel),
       "line": Json::number(st.line.to_double()),
       "hint": str(st.hint),
-      "expr": Json::object(render(st.expr)),
+      "expr": Json::object(render_written(st.source)),
+      "value": Json::object(render(st.expr)),
       "verdict": str(c.verdict.name()),
       "how": str(c.how),
       "points": Json::number(c.points.to_double()),
@@ -290,18 +479,20 @@ fn derive_json(d : @lang.Derivation, line : Json) -> Json {
       "used": Json::array(c.used.map(fact_json)),
       "suggest": Json::array(c.suggest.map(fact_json)),
       "reason": str(c.reason),
+      "note": str(step_note(c)),
     }
     Json::object(m)
   })
   {
     "kind": "derive",
     "line": line,
+    "text": str(derive_text(d)),
     "name": match d.name {
       Some(n) => str(n)
       None => Json::null()
     },
     "stored": Json::boolean(d.stored),
-    "start": Json::object(render(d.start)),
+    "start": Json::object(render_written(d.start_source)),
     "relation": match d.relation {
       Some(r) => str(r)
       None => Json::null()
@@ -324,7 +515,7 @@ fn goals_json() -> Json {
     .map(g => {
       let m : Map[String, Json] = {
         "line": Json::number(g.line.to_double()),
-        "target": Json::object(render(g.target)),
+        "target": Json::object(render_written(g.source)),
         "status": str(g.status),
         "gap": opt_render(g.gap),
         "close": opt_render(g.close),
@@ -342,6 +533,19 @@ fn goals_json() -> Json {
 
 ///|
 pub fn kernel_eval(src : String) -> String {
+  eval_cell(src, false)
+}
+
+///|
+/// Checks the derivations of a cell as it is typed: runs its derive, goal
+/// and assume statements only, and stores no result, so that nothing in
+/// the session changes.
+pub fn kernel_check(src : String) -> String {
+  eval_cell(src, true)
+}
+
+///|
+fn eval_cell(src : String, check_only : Bool) -> String {
   let outputs : Array[Json] = []
   let result : Map[String, Json] = Map([])
   let mut ok = true
@@ -350,6 +554,17 @@ pub fn kernel_eval(src : String) -> String {
   session.begin_cell()
   try {
     let stmts = @lang.parse_program(src)
+    let stmts = if check_only {
+      stmts
+      .filter(st => st.kind is (Derive(_, _, _) | Goal(_) | Assume(_)))
+      .map(st => match st.kind {
+        Derive(_, s, steps) =>
+          ({ kind: Derive(None, s, steps), silent: st.silent, line: st.line } : @lang.Stmt)
+        _ => st
+      })
+    } else {
+      stmts
+    }
     // Values given to print, shown before the statement's own output (and
     // also when it fails).
     let flush_printed = (st : @lang.Stmt) => for v in session.take_printed() {
@@ -412,6 +627,43 @@ pub fn kernel_eval(src : String) -> String {
     }
   }
   result["ok"] = Json::boolean(ok)
+  // A goal's status is known once the cell has run: its output says it.
+  // When the goal's output is hidden (goal …;), the text of the
+  // derivation that works toward it says it instead.
+  let shown_goals : Array[Double] = []
+  for o in outputs {
+    if o is Object(m) &&
+      m.get("kind") == Some(Json::string("goal")) &&
+      m.get("goal") is Some(Number(i, ..)) {
+      shown_goals.push(i)
+    }
+  }
+  let outputs = outputs.map(o => match o {
+    Object(m) if m.get("kind") == Some(Json::string("derive")) &&
+      m.get("goal") is Some(Number(i, ..)) &&
+      !shown_goals.contains(i) => {
+      let m = m.copy()
+      match m.get("text") {
+        Some(String(t)) =>
+          m["text"] = str(t + "\n" + goal_text(session.goal(i.to_int())))
+        _ => ()
+      }
+      Json::object(m)
+    }
+    Object(m) if m.get("kind") == Some(Json::string("goal")) => {
+      let m = m.copy()
+      match m.get("goal") {
+        Some(Number(i, ..)) => {
+          let g = session.goal(i.to_int())
+          m["text"] = str(goal_text(g))
+          m["status"] = str(g.status)
+        }
+        _ => ()
+      }
+      Json::object(m)
+    }
+    _ => o
+  })
   result["outputs"] = Json::array(outputs)
   if session.cell_goals().length() > 0 {
     result["goals"] = goals_json()

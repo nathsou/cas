@@ -351,6 +351,47 @@ body.focus-mode .strip { display: none; }
 .out:hover .out-actions, .out:focus-within .out-actions { display: flex; }
 .out-assign .math, .out-define .math { color: color-mix(in srgb, var(--fg) 80%, var(--muted)); }
 .out-string { margin: 4px 0; font: 13.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--fg2); }
+/* Checked derivations */
+.out .inline-math math { font-size: 1.08em; }
+.d-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-right: 8px; }
+.out-assume { color: var(--fg2); font-size: 13.5px; padding: 2px 0; }
+.out-derive { padding: 2px 0; }
+.d-head { font-size: 12.5px; color: var(--muted); margin-bottom: 2px; }
+.d-head code { font: 600 13px var(--mono); color: var(--fg); }
+.d-rows { display: grid; grid-template-columns: 1.4em auto minmax(0, max-content) 1fr; align-items: baseline; column-gap: 10px; }
+.d-row { display: contents; }
+.d-mark { font-weight: 700; text-align: center; cursor: default; }
+.d-mark.v-proved { color: var(--ok-dot); }
+.d-mark.v-plausible { color: var(--warn-line); }
+.d-mark.v-wrong { color: var(--error); }
+.d-mark.v-unknown { color: var(--muted); }
+.d-rel { font-family: var(--math); font-size: 1.3em; text-align: right; color: var(--fg2); }
+.d-math { overflow-x: auto; overflow-y: hidden; padding: 3px 0; }
+.d-row.v-wrong .d-math { text-decoration: underline wavy var(--error); text-underline-offset: 5px; }
+.d-meta { display: inline-flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); }
+.d-by { font-family: var(--mono); color: var(--fg2); }
+.d-detail { grid-column: 3 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0 0 6px; font-size: 12.5px; color: var(--muted); }
+.d-detail.v-wrong { color: var(--error); }
+.d-cond { padding: 1px 8px; border-radius: 999px; background: var(--warn-soft); color: var(--warn); }
+.d-detail button.mini { display: inline-flex; align-items: center; gap: 4px; }
+.out-goal { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 10px; border-left: 3px solid var(--line); background: var(--hover); border-radius: 0 6px 6px 0; }
+.out-goal .d-label { margin: 0; }
+.out-goal.g-reached { border-left-color: var(--ok-dot); background: var(--ok-soft); }
+.out-goal.g-plausible { border-left-color: var(--warn-line); background: var(--warn-soft); }
+.g-status { font-size: 12px; font-weight: 600; color: var(--muted); }
+.g-reached .g-status { color: var(--ok); }
+.g-plausible .g-status { color: var(--warn); }
+.out-goal button.mini { display: inline-flex; align-items: center; gap: 4px; }
+.cell-foot .proof-ok { color: var(--ok); }
+.tk-wrong { text-decoration: underline wavy var(--error); text-underline-offset: 3px; text-decoration-skip-ink: none; }
+.tk-unchecked { text-decoration: underline dotted var(--muted); text-underline-offset: 3px; }
+.outline-sub { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 10px 10px 4px; }
+.outline-goal { display: flex; align-items: center; gap: 8px; width: 100%; padding: 5px 10px; border: 0; border-radius: 7px; text-align: left; color: var(--fg2); }
+.outline-goal code { font: 12px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--muted); }
+.outline-goal.g-reached .g-dot { background: var(--ok-dot); border-color: var(--ok-dot); }
+.outline-goal.g-plausible .g-dot { background: var(--warn-line); border-color: var(--warn-line); }
+.outline-goal.g-open .g-dot { border-color: var(--error); }
 .out-error {
   margin: 4px 0; padding: 8px 12px; border-radius: 8px; background: var(--error-soft); color: var(--error);
   font-size: 13.5px; border: 1px solid var(--error-line);

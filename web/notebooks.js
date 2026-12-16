@@ -17,6 +17,7 @@ export const NOTEBOOKS = [
   { id: 'probability', title: 'Probability and Monte Carlo', summary: 'Dice, the birthday problem, random walks, the law of large numbers and the central limit theorem.' },
   { id: 'differential-equations', title: 'Differential equations', summary: 'Euler and Runge–Kutta methods, error orders, the pendulum and linear systems with matrix exponentials.' },
   { id: 'fourier', title: 'Fourier series', summary: 'Coefficients by integration, the square wave, the Gibbs phenomenon and Parseval\'s identity.' },
+  { id: 'derivations', title: 'Checked derivations', summary: 'Derivations checked step by step: goals, assumptions, integrals by parts, sums, inequalities and equations.' },
   { id: 'dynamics', title: 'Iteration and chaos', summary: 'Fixed points, the logistic map, continued fractions, Fibonacci and Collatz.' },
 ];
 

@@ -345,6 +345,14 @@ fn undefined_value(v : Expr) -> Bool {
 /// Evaluates a closed expression (no free symbols). `complex` allows
 /// complex values, as at a complex sample point.
 pub fn evaluate(v : Expr, complex : Bool) -> Eval {
+  @expr.principal_roots.val = true
+  let r = evaluate_principal(v, complex)
+  @expr.principal_roots.val = false
+  r
+}
+
+///|
+fn evaluate_principal(v : Expr, complex : Bool) -> Eval {
   if undefined_value(v) {
     return Undefined
   }
@@ -438,7 +446,9 @@ pub fn shown_value(e : Expr, at : Map[String, Expr]) -> Expr {
     _ if undefined_value(v) => Str("undefined")
     _ =>
       if @expr.free_symbols(v).is_empty() && evaluable(v) {
+        @expr.principal_roots.val = true
         let h = @expr.high_precision(v, 10) catch { _ => @expr.evalf(v) }
+        @expr.principal_roots.val = false
         if h.is_number() || h is Fn("bigfloat", _) || h is Mul(_) {
           h
         } else {
