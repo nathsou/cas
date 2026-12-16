@@ -986,3 +986,15 @@ pub fn decimal_approximation(
     @num.Rational::new(v.m, pow10(-v.e))
   }
 }
+
+///|
+/// The real value of a closed expression, computed once with p working
+/// digits, as (sign, decimal magnitude): |e| is in [10^(mag - 1), 10^mag),
+/// and the sign is 0 for 0. Raises when e has no real value, such as the
+/// square root of a negative number, or a function the bigfloat code does
+/// not know. Used by the derivation checker to test that a difference
+/// vanishes to many digits.
+pub fn real_estimate(e : Expr, p : Int32) -> (Int32, Int32) raise BigFloatError {
+  let v = bf_eval(e, p)
+  (v.sign(), v.mag())
+}

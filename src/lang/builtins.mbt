@@ -690,11 +690,11 @@ fn Session::builtin(
     }
     "expand_log" | "logexpand" => {
       arity(name, a, 1, 1)
-      thread(a[0], @calc.expand_log)
+      thread(a[0], e => @calc.expand_log(e))
     }
     "logcombine" => {
       arity(name, a, 1, 1)
-      thread(a[0], @calc.logcombine)
+      thread(a[0], e => @calc.logcombine(e))
     }
     "powsimp" => {
       arity(name, a, 1, 1)

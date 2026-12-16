@@ -228,7 +228,116 @@ fn output_for(stmt : @lang.Stmt, o : @lang.Outcome) -> Json? raise @lang.EvalErr
       m["line"] = line
       Some(Json::object(m))
     }
+    Derived(d) => Some(derive_json(d, line))
+    Assumed(fs) =>
+      Some({
+        "kind": "assume",
+        "line": line,
+        "facts": Json::array(fs.map(f => Json::object(render(f)))),
+      })
+    GoalStated(i) =>
+      Some({ "kind": "goal", "line": line, "goal": Json::number(i.to_double()) })
   }
+}
+
+///|
+fn opt_render(e : Expr?) -> Json {
+  match e {
+    Some(v) => Json::object(render(v))
+    None => Json::null()
+  }
+}
+
+///|
+/// A fact as shown and as typed (for inserting an `assume` line).
+fn fact_json(f : Expr) -> Json {
+  let m = render(f)
+  m["source"] = str(
+    match f {
+      Fn("member", [x, set]) => @expr.to_text(x) + " in " + @expr.to_text(set)
+      _ => @expr.to_text(f)
+    },
+  )
+  Json::object(m)
+}
+
+///|
+/// A derivation: its start, and each step with its verdict.
+fn derive_json(d : @lang.Derivation, line : Json) -> Json {
+  let steps = d.steps.map(st => {
+    let c = st.check
+    let m : Map[String, Json] = {
+      "rel": str(st.rel),
+      "line": Json::number(st.line.to_double()),
+      "hint": str(st.hint),
+      "expr": Json::object(render(st.expr)),
+      "verdict": str(c.verdict.name()),
+      "how": str(c.how),
+      "points": Json::number(c.points.to_double()),
+      "at": Json::array(
+        c.at.map(p => {
+          Json::object({
+            "name": str(p.0),
+            "value": Json::object(render(p.1)),
+            "text": str(p.0 + " = " + @expr.to_text(p.1)),
+          })
+        }),
+      ),
+      "left": opt_render(c.left),
+      "right": opt_render(c.right),
+      "diff": opt_render(c.diff),
+      "conditions": Json::array(c.conditions.map(fact_json)),
+      "used": Json::array(c.used.map(fact_json)),
+      "suggest": Json::array(c.suggest.map(fact_json)),
+      "reason": str(c.reason),
+    }
+    Json::object(m)
+  })
+  {
+    "kind": "derive",
+    "line": line,
+    "name": match d.name {
+      Some(n) => str(n)
+      None => Json::null()
+    },
+    "stored": Json::boolean(d.stored),
+    "start": Json::object(render(d.start)),
+    "relation": match d.relation {
+      Some(r) => str(r)
+      None => Json::null()
+    },
+    "steps": Json::array(steps),
+    "goal": match d.goal {
+      Some(i) => Json::number(i.to_double())
+      None => Json::null()
+    },
+    "backward": Json::boolean(d.backward),
+  }
+}
+
+///|
+/// The goals of the cell just run, with their status.
+fn goals_json() -> Json {
+  Json::array(
+    session
+    .cell_goals()
+    .map(g => {
+      let m : Map[String, Json] = {
+        "line": Json::number(g.line.to_double()),
+        "target": Json::object(render(g.target)),
+        "status": str(g.status),
+        "gap": opt_render(g.gap),
+        "close": opt_render(g.close),
+        "close_text": match g.close {
+          Some(c) => str(@expr.to_text(c))
+          None => Json::null()
+        },
+        "note": str(g.note),
+        "conditions": Json::array(g.conditions.map(fact_json)),
+      }
+      Json::object(m)
+    }),
+  )
 }
 
 ///|
@@ -238,6 +347,7 @@ pub fn kernel_eval(src : String) -> String {
   let mut ok = true
   // A computation cut short by the host (a stack overflow) leaves no trace.
   session.recover()
+  session.begin_cell()
   try {
     let stmts = @lang.parse_program(src)
     // Values given to print, shown before the statement's own output (and
@@ -303,6 +413,9 @@ pub fn kernel_eval(src : String) -> String {
   }
   result["ok"] = Json::boolean(ok)
   result["outputs"] = Json::array(outputs)
+  if session.cell_goals().length() > 0 {
+    result["goals"] = goals_json()
+  }
   Json::object(result).stringify()
 }
 
@@ -366,6 +479,15 @@ pub fn kernel_preview(src : String) -> String {
           @expr.to_mathml(
             Rel("=", Fn(n, ps.map(p => Expr::Sym(p))), quote(a)),
           )
+        Derive(_, start, steps) => {
+          let mut e = quote(start)
+          for s in steps {
+            e = Rel(if s.rel == "<=>" { "⇔" } else { s.rel }, e, quote(s.expr))
+          }
+          @expr.to_mathml(e)
+        }
+        Goal(a) => @expr.to_mathml(quote(a))
+        Assume(fs) => @expr.to_mathml(List(fs.map(quote)))
       },
     ).stringify()
   } catch {

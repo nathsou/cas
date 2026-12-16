@@ -120,6 +120,8 @@ pub fn pow(Expr, Expr) -> Expr
 
 pub fn rational_pow(@num.Rational, @num.Rational) -> Expr
 
+pub fn real_estimate(Expr, Int32) -> (Int32, Int32) raise BigFloatError
+
 pub fn rebuild(Expr, Array[Expr]) -> Expr
 
 pub fn rel(String, Expr, Expr) -> Expr

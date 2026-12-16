@@ -110,6 +110,27 @@ pub fn analyze(src : String) -> (Array[String], Array[String]) raise LangError {
           defs.push(n)
         }
       }
+      Derive(name, start, steps) => {
+        collect_uses(start, [], uses)
+        for s in steps {
+          collect_uses(s.expr, [], uses)
+          match s.hint {
+            // A hint names a method or an earlier derivation.
+            Some(AIdent(h)) => if !uses.contains(h) { uses.push(h) }
+            Some(h) => collect_uses(h, [], uses)
+            None => ()
+          }
+        }
+        match name {
+          Some(n) => if !defs.contains(n) { defs.push(n) }
+          None => ()
+        }
+      }
+      Goal(e) => collect_uses(e, [], uses)
+      Assume(facts) =>
+        for f in facts {
+          collect_uses(f, [], uses)
+        }
       ExprStmt(e) => {
         collect_uses(e, [], uses)
         // Assignments in the body of a loop or if at top level set
