@@ -24,7 +24,7 @@ The steps can also be written on one line: `derive a = b = c`.
 ✓ = x + 1   [proved (algebra); if x - 1 != 0]
 ```
 
-**Reasons** after `by` are a method (`expand`, `factor`, `cancel`, `together`, `apart`, `expand_trig`, `trigsimp`, `simplify`…), `parts(u = …)` for integration by parts, `subs(u = …)` for a substitution, or the name of a stored derivation. A method is applied to the previous expression; if it does not give the step, the step is still checked as usual.
+**Reasons** after `by` are a method (`expand`, `factor`, `cancel`, `together`, `apart`, `expand_trig`, `trigsimp`, `simplify`…), `parts(u = …)` for integration by parts, `subs(u = …)` for a substitution, or the name of a stored derivation or of a variable holding an equation, such as `s = x1 + x2 = -b/a`. A method is applied to the previous expression; if it does not give the step, the step is still checked as usual. An equation is used to rewrite one side as the other, or else solved for a variable it is linear in, which is substituted on both sides.
 
 ```
 > derive sin(2x) = 2 sin(x) cos(x) by expand_trig

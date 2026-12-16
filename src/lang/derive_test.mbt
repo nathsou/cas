@@ -309,3 +309,47 @@ test "derive: the quadratic formula by completing the square" {
     ),
   )
 }
+
+///|
+test "derive: the roots from their sum and product" {
+  inspect(
+    run(
+      (
+        #|assume a != 0
+        #|s = x1 + x2 = -b/a
+        #|p = x1 x2 = c/a
+        #|derive (x1 - x2)^2
+        #|  = (x1 + x2)^2 - 4 x1 x2
+        #|  = (-b/a)^2 - 4 x1 x2   by s
+        #|  = (-b/a)^2 - 4 c/a   by p
+        #|  = (b^2 - 4a c)/a^2
+        #|d = x1 - x2 = sqrt(b^2 - 4a c)/a
+        #|derive x1
+        #|  = ((x1 + x2) + (x1 - x2))/2
+        #|  = (-b/a + (x1 - x2))/2   by s
+        #|  = (-b/a + sqrt(b^2 - 4a c)/a)/2   by d
+        #|  = (-b + sqrt(b^2 - 4a c))/(2a)
+        #|derive x1 = b/a - x2   by s
+      ),
+    ),
+    content=(
+      #|assume a != 0
+      #|s := x1 + x2 = -b/a
+      #|p := x1*x2 = c/a
+      #|derive (x1 - x2)^2
+      #|  = -4*x1*x2 + (x1 + x2)^2  [proved algebra]
+      #|  = -4*x1*x2 + b^2/a^2  [proved by s using a != 0]
+      #|  = b^2/a^2 - 4*c/a  [proved by p]
+      #|  = (b^2 - 4*a*c)/a^2  [proved algebra]
+      #|d := x1 - x2 = sqrt(b^2 - 4*a*c)/a
+      #|derive x1
+      #|  = x1  [proved algebra]
+      #|  = x1/2 - x2/2 - b/(2*a)  [proved by s using a != 0]
+      #|  = -b/(2*a) + sqrt(b^2 - 4*a*c)/(2*a)  [proved by d]
+      #|  = (-b + sqrt(b^2 - 4*a*c))/(2*a)  [proved algebra]
+      #|derive x1
+      #|  = -x2 + b/a  [wrong numeric at a = 1, b = 2, x1 = 3, x2 = 3/2 using a != 0]
+
+    ),
+  )
+}

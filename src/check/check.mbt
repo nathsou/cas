@@ -163,6 +163,12 @@ fn check_equal(
           return { ..z, conditions: conds, }
         }
       }
+      // Otherwise the fact eliminates a variable it is linear in: solved
+      // for it, and substituted on both sides.
+      match eliminate_with(a, b, l, r, ctx, name) {
+        Some(z) => return { ..z, conditions: conds + z.conditions }
+        None => ()
+      }
       extra_conditions = conds
     }
     Some(Substitution(u, g)) => {
@@ -205,6 +211,51 @@ fn check_equal(
 /// of one.
 fn rewrite_with(e : Expr, l : Expr, r : Expr) -> Expr {
   @expr.subs(e, l, r)
+}
+
+///|
+/// Whether a = b follows from the equation l = r by solving it for a
+/// variable it is linear in, v = -c0/c1, and substituting that on both
+/// sides. Dividing by c1 adds the condition c1 != 0.
+fn eliminate_with(
+  a : Expr,
+  b : Expr,
+  l : Expr,
+  r : Expr,
+  ctx : Assumptions,
+  name : String,
+) -> StepResult? {
+  let e = @expr.sub(l, r)
+  let in_step = step_symbols(Expr::List([a, b]))
+  // The variables e is linear in, those with a numeric coefficient first.
+  let cands : Array[(String, Expr, Expr)] = []
+  for v in step_symbols(e) {
+    guard in_step.contains(v) && !has_inert(e) else { continue }
+    guard @poly.coeffs_in(e, Sym(v)) is Some([c0, c1]) else { continue }
+    if c1.is_zero() || @expr.free_symbols(c1).contains(v) {
+      continue
+    }
+    cands.push((v, c0, c1))
+  }
+  cands.sort_by_key(t => if t.2.is_number() { 0 } else { 1 })
+  for t in cands {
+    let (v, c0, c1) = t
+    let value = @expr.neg(@expr.div(c0, c1))
+    let m : Map[String, Expr] = Map([(v, value)])
+    let sa = @expr.subs_map(a, m)
+    let sb = @expr.subs_map(b, m)
+    let z = zero_test_sides(@expr.sub(sa, sb), sa, sb, ctx, Some("by " + name))
+    if z.verdict == Proved {
+      let conditions = if c1.is_number() ||
+        (ctx.sign_of(c1) is (Pos | Neg | NonZero)) {
+        []
+      } else {
+        [Expr::Rel("!=", c1, @expr.zero)]
+      }
+      return Some({ ..z, conditions, })
+    }
+  }
+  None
 }
 
 ///|
